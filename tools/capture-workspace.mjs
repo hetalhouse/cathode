@@ -2,7 +2,7 @@
 // capture-workspace.mjs — the 3D Workspace tab (the demo's front door) as README / npm-page material:
 //   docs/workspace-3d-overview.png  the day workspace, every panel in frame
 //   docs/workspace-3d-zoom.png      zoomed in on the chart ("a panel fills the screen")
-//   docs/workspace-3d-rotate.png    the camera most of the way round the wall (⟳ Rotate spins a full 360°): the charts that stand behind it in view
+//   docs/workspace-3d-rotate.png    the camera most of the way round the wall (⟳ Rotate spins a full 360°): the 3D candlestick charts that stand behind it in view
 //   docs/workspace-3d-night.png     the same scene, Phosphor (the Theme drop-down)
 //   docs/workspace-3d-zoom.gif (+ .mp4)  a zoom-out / zoom-in sweep, camera driven frame by frame (deterministic, not real time)
 //
