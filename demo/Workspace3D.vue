@@ -2,7 +2,7 @@
 /**
  * Workspace3D — the 3D stage as a demo tab: a workspace of live panels — a grid, a candle chart, a wall of mini charts, a gauge, a log — hung in one three.js scene above a floor grid,
  * with the camera as the interface. Scroll to zoom in and out, drag to orbit, □ to EXPAND a panel (the camera flies in to fill the view, and back), Overview to zoom the whole workspace
- * out until everything is in frame, Recenter to go home, ⟳ Rotate to spin a full 360° round the wall (the chart tiles behind it come into view). ▶ Tour plays it for you. The look follows the demo's Theme drop-down (Default · Phosphor · Amber · Paper): the panels, the title
+ * out until everything is in frame, Recenter to go home, ⟳ Rotate to spin a full 360° round the wall (the 3D charts behind it come into view); the 3D candlestick charts on the floor are clickable — each opens that product's chart in the wall. ▶ Tour plays it for you. The look follows the demo's Theme drop-down (Default · Phosphor · Amber · Paper): the panels, the title
  * bars, the Display menu, the backdrop and the floor are all re-dressed live, keeping the camera where it is.
  */
 import { ref, watch, onMounted, onBeforeUnmount } from 'vue'
@@ -13,6 +13,7 @@ import type { StageControls, StageCameraPose, BarColors } from '../src/CathodeSt
 import { gridContent, gaugeContent, logContent, candleContent, candleWallContent } from '../src/panelContent'
 import { candles as series, overlays, markers, wallCells } from './candleData'
 import type { LogEntry } from '../src/CanvasLog'
+import type { OHLCVCandle } from '../src/CanvasCandle'
 
 type Theme = 'none' | 'phosphor' | 'amber' | 'paper'
 const props = defineProps<{ theme: Theme }>()
@@ -120,85 +121,159 @@ function makeFloor(color: string, alpha: number, y: number) {
   return m
 }
 
-// ── the SCAPE: flat chart tiles lying on the floor in front of the wall, like the dashboard's 3D scene — each a live price line with its ticker, open positions outlined ─────────────────────────────
-const TICKERS = ['BTC', 'ETH', 'SOL', 'AVAX', 'LINK', 'DOGE', 'ADA', 'XRP', 'AAPL', 'MSFT', 'NVDA', 'TSLA']
-interface Tile { mesh: THREE.Mesh; tex: THREE.CanvasTexture; canvas: HTMLCanvasElement; series: number[]; open: boolean }
-const tiles: Tile[] = []
-function drawTile(t: Tile, L: Look) {
-  const c = t.canvas, ctx = c.getContext('2d')!, W = c.width, H = c.height
-  const paper = props.theme === 'paper'
-  ctx.clearRect(0, 0, W, H)
-  ctx.fillStyle = paper ? 'rgba(255,255,255,0.78)' : 'rgba(8,14,24,0.74)'; ctx.fillRect(0, 0, W, H)
-  const n = t.series.length, lo = Math.min(...t.series), hi = Math.max(...t.series), span = Math.max(1e-6, hi - lo)
-  const up = t.series[n - 1] >= t.series[0]
-  const col = up ? L.up : L.down
-  // a faint grid, then the price line with a soft fill under it
-  ctx.strokeStyle = paper ? 'rgba(47,111,208,0.12)' : 'rgba(255,255,255,0.08)'; ctx.lineWidth = 1
-  for (let i = 1; i < 4; i++) { ctx.beginPath(); ctx.moveTo(0, (H * i) / 4); ctx.lineTo(W, (H * i) / 4); ctx.stroke() }
-  const X = (i: number) => 10 + ((W - 20) * i) / (n - 1), Y = (v: number) => H - 14 - ((H - 34) * (v - lo)) / span
-  ctx.beginPath(); ctx.moveTo(X(0), Y(t.series[0])); for (let i = 1; i < n; i++) ctx.lineTo(X(i), Y(t.series[i]))
-  ctx.lineTo(X(n - 1), H - 8); ctx.lineTo(X(0), H - 8); ctx.closePath(); ctx.globalAlpha = 0.16; ctx.fillStyle = col; ctx.fill(); ctx.globalAlpha = 1
-  ctx.beginPath(); ctx.moveTo(X(0), Y(t.series[0])); for (let i = 1; i < n; i++) ctx.lineTo(X(i), Y(t.series[i])); ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.stroke()
-  ctx.fillStyle = col; ctx.beginPath(); ctx.arc(X(n - 1), Y(t.series[n - 1]), 5, 0, Math.PI * 2); ctx.fill()
-  // the frame: accent when the product is an open position
-  ctx.lineWidth = t.open ? 5 : 2; ctx.strokeStyle = t.open ? L.up : (paper ? 'rgba(47,111,208,0.45)' : 'rgba(255,255,255,0.22)'); ctx.strokeRect(2, 2, W - 4, H - 4)
-  t.tex.needsUpdate = true
+// ── the SKYLINE: real 3D candlestick charts standing on the floor — lit, with depth, every candle a box — six in front of the wall and twelve behind it. Hover one, click it: that product's chart opens as a
+//    pop-up in the wall (the camera flies to it; □ flies back). They are the same data the pop-up shows, ticking live. ───────────────────────────────────────────────────────────────────────────────────────────
+const TICKERS = ['BTC', 'ETH', 'SOL', 'AVAX', 'LINK', 'DOGE', 'ADA', 'XRP', 'AAPL', 'MSFT', 'NVDA', 'TSLA', 'BNB', 'LTC', 'DOT', 'ATOM', 'UNI', 'AAVE']
+const FRONT_N = 6                                   // the first six stand in front of the wall; the rest behind it
+const NC = 26                                       // candles in a 3D chart (the pop-up shows the longer series they are the end of)
+const CW = 0.62, CH = 0.27, CD = 0.17               // a chart's footprint (w × d) and height, in world units
+interface Chart3D { ticker: string; idx: number; group: THREE.Group; hit: THREE.Mesh; bodies: THREE.InstancedMesh; wicks: THREE.InstancedMesh; vols: THREE.InstancedMesh; label: THREE.Sprite; mats: THREE.Material[]; back: boolean; open: boolean; candles: OHLCVCandle[] }
+const charts: Chart3D[] = []
+const popupCandles = new Map<string, ReturnType<typeof candleContent>>()      // an open product pop-up, kept current by the tick
+/** a deterministic candle series per product (so the 3D chart and its pop-up always show the same data) */
+function makeCandles(idx: number, n: number): OHLCVCandle[] {
+  let seed = 7919 * (idx + 3), px = 80 + (idx * 37) % 120
+  const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296 }
+  const out: OHLCVCandle[] = []
+  const t0 = Date.UTC(2026, 10, 1)
+  for (let i = 0; i < n; i++) {
+    const open = px, drift = (Math.sin(i / (7 + idx % 5)) * 0.9 + (rnd() - 0.48) * 1.6) * px * 0.012
+    const close = Math.max(5, open + drift), high = Math.max(open, close) * (1 + rnd() * 0.006), low = Math.min(open, close) * (1 - rnd() * 0.006)
+    out.push({ start: t0 + i * 3_600_000, open, high, low, close, volume: 800 + Math.round(rnd() * 2200) }); px = close
+  }
+  return out
 }
-/** the tiles: two rows of six, lying flat on the floor just in front of the wall (the strip of floor the Overview shows), each with a ticker label at its far edge */
-function makeScape(L: Look, floorY: number): THREE.Group {
+const tmp = new THREE.Object3D(), colUp = new THREE.Color(), colDn = new THREE.Color()
+/** write a chart's candles into its instanced boxes: bodies (open→close), wicks (low→high), and a row of volume bars along the front */
+function layoutChart(ch: Chart3D, L: Look) {
+  const c = ch.candles.slice(-NC)
+  const lo = Math.min(...c.map((k) => k.low)), hi = Math.max(...c.map((k) => k.high)), span = Math.max(1e-6, hi - lo), vmax = Math.max(...c.map((k) => k.volume))
+  const Y = (v: number) => 0.03 + ((v - lo) / span) * (CH - 0.04)
+  const step = CW / NC, bw = step * 0.62
+  colUp.set(L.up); colDn.set(L.down)
+  c.forEach((k, i) => {
+    const x = -CW / 2 + (i + 0.5) * step, up = k.close >= k.open, y0 = Y(Math.min(k.open, k.close)), y1 = Y(Math.max(k.open, k.close))
+    tmp.rotation.set(0, 0, 0)
+    tmp.position.set(x, (y0 + y1) / 2, 0); tmp.scale.set(bw, Math.max(0.008, y1 - y0), CD * 0.55); tmp.updateMatrix(); ch.bodies.setMatrixAt(i, tmp.matrix); ch.bodies.setColorAt(i, up ? colUp : colDn)
+    const w0 = Y(k.low), w1 = Y(k.high)
+    tmp.position.set(x, (w0 + w1) / 2, 0); tmp.scale.set(0.0055, Math.max(0.006, w1 - w0), 0.0055); tmp.updateMatrix(); ch.wicks.setMatrixAt(i, tmp.matrix); ch.wicks.setColorAt(i, up ? colUp : colDn)
+    const vh = 0.012 + (k.volume / vmax) * 0.07
+    tmp.position.set(x, 0.014 + vh / 2, CD * 0.5); tmp.scale.set(bw, vh, CD * 0.16); tmp.updateMatrix(); ch.vols.setMatrixAt(i, tmp.matrix); ch.vols.setColorAt(i, up ? colUp : colDn)
+  })
+  for (const m of [ch.bodies, ch.wicks, ch.vols]) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true }
+}
+function labelSprite(text: string, paper: boolean) {
+  const lc = document.createElement('canvas'); lc.width = 192; lc.height = 56
+  const lx = lc.getContext('2d')!; lx.font = '700 34px ui-monospace, monospace'; lx.textAlign = 'center'; lx.fillStyle = paper ? '#1d2b3d' : '#d6e8f6'; lx.fillText(text, 96, 40)
+  const tex = new THREE.CanvasTexture(lc); tex.colorSpace = THREE.SRGBColorSpace
+  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false })
+  const sp = new THREE.Sprite(mat); sp.scale.set(0.2, 0.058, 1)
+  return sp
+}
+function makeSkyline(L: Look, floorY: number): THREE.Group {
   const g = new THREE.Group(); g.name = 'scape'
-  const geom = (scapeGeom = new THREE.PlaneGeometry(0.5, 0.3))
-  const COLS = 6, ROWS = 2
-  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
-    const idx = r * COLS + c
-    const canvas = document.createElement('canvas'); canvas.width = 256; canvas.height = 154
-    const tex = new THREE.CanvasTexture(canvas); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4
-    let v = 100; const series = Array.from({ length: 36 }, (_, i) => (v *= 1 + Math.sin(i / 5 + idx) * 0.012 + (Math.random() - 0.5) * 0.014))
-    const mesh = new THREE.Mesh(geom, new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide }))
-    mesh.rotation.x = -Math.PI / 2
-    mesh.position.set((c - (COLS - 1) / 2) * 0.62, floorY + 0.004, 0.2 + r * 0.42)
-    mesh.renderOrder = -9
-    g.add(mesh)
-    const t: Tile = { mesh, tex, canvas, series, open: idx % 4 === 0 }
-    tiles.push(t); drawTile(t, L)
-    // the ticker, floating just above the tile's far edge
-    const lc = document.createElement('canvas'); lc.width = 128; lc.height = 40
-    const lx = lc.getContext('2d')!; lx.font = '700 26px ui-monospace, monospace'; lx.textAlign = 'center'; lx.fillStyle = props.theme === 'paper' ? '#1d2b3d' : '#cfe3f2'; lx.fillText(TICKERS[idx % TICKERS.length], 64, 29)
-    const ltex = new THREE.CanvasTexture(lc); ltex.colorSpace = THREE.SRGBColorSpace
-    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: ltex, transparent: true, depthWrite: false, toneMapped: false }))
-    sp.scale.set(0.15, 0.047, 1); sp.position.set(mesh.position.x, floorY + 0.085, mesh.position.z); sp.renderOrder = -8   // (above its own tile: lifted off the floor, it reads just above the tile's far edge)
-    g.add(sp)
-  }
-  // … and behind the wall: three more rows, bigger, spread wider — hidden from the front (they would show through the panels' glass), they come into view as the camera swings round to the back
-  const bgeom = (scapeGeomBack = new THREE.PlaneGeometry(0.62, 0.37))
-  for (let r = 0; r < 3; r++) for (let c = 0; c < 6; c++) {
-    const idx = 12 + r * 6 + c
-    const canvas = document.createElement('canvas'); canvas.width = 256; canvas.height = 154
-    const tex = new THREE.CanvasTexture(canvas); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4
-    let v = 100; const series = Array.from({ length: 36 }, (_, i) => (v *= 1 + Math.sin(i / 6 + idx) * 0.012 + (Math.random() - 0.5) * 0.014))
-    const mesh = new THREE.Mesh(bgeom, new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0, depthWrite: false, toneMapped: false, side: THREE.DoubleSide }))
-    mesh.rotation.x = -Math.PI / 2
-    mesh.position.set((c - 2.5) * 0.78 + (r % 2) * 0.2, floorY + 0.004, -0.8 - r * 0.62)
-    mesh.renderOrder = -9; mesh.userData.back = true; mesh.visible = false
-    g.add(mesh)
-    const t: Tile = { mesh, tex, canvas, series, open: idx % 5 === 0 }
-    tiles.push(t); drawTile(t, L)
-    const lc = document.createElement('canvas'); lc.width = 128; lc.height = 40
-    const lx = lc.getContext('2d')!; lx.font = '700 26px ui-monospace, monospace'; lx.textAlign = 'center'; lx.fillStyle = props.theme === 'paper' ? '#1d2b3d' : '#cfe3f2'; lx.fillText(TICKERS[idx % TICKERS.length], 64, 29)
-    const ltex = new THREE.CanvasTexture(lc); ltex.colorSpace = THREE.SRGBColorSpace
-    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: ltex, transparent: true, opacity: 0, depthWrite: false, toneMapped: false }))
-    sp.scale.set(0.17, 0.053, 1); sp.position.set(mesh.position.x, floorY + 0.09, mesh.position.z); sp.renderOrder = -8; sp.userData.back = true; sp.visible = false
-    g.add(sp)
-  }
+  const paper = props.theme === 'paper'
+  const bodyGeo = new THREE.BoxGeometry(1, 1, 1), plateGeo = new THREE.BoxGeometry(CW + 0.07, 0.016, CD + 0.07), hitGeo = new THREE.BoxGeometry(CW + 0.08, CH + 0.12, CD + 0.08)
+  skylineGeo.push(bodyGeo, plateGeo, hitGeo)
+  TICKERS.forEach((ticker, idx) => {
+    const back = idx >= FRONT_N, k = back ? idx - FRONT_N : idx
+    const group = new THREE.Group()
+    if (!back) group.position.set((idx - (FRONT_N - 1) / 2) * 0.84, floorY, 1.0)   // (far enough out that, seen from the front, they stand BELOW the wall — never over its panels)
+    else { const r = Math.floor(k / 6), c = k % 6; group.position.set((c - 2.5) * 0.9 + (r % 2) * 0.22, floorY, -0.95 - r * 0.7); group.rotation.y = Math.PI }   // turned to face the way you look at them from behind
+    const mats: THREE.Material[] = []
+    const mk = (extra: object = {}) => { const m = new THREE.MeshLambertMaterial({ transparent: true, opacity: back ? 0 : 1, ...extra }); mats.push(m); return m }
+    const open = idx % 4 === 0
+    const plate = new THREE.Mesh(plateGeo, mk({ color: paper ? '#e4edf8' : '#0d1727' })); plate.position.y = 0.008
+    const edge = new THREE.Mesh(plateGeo, mk({ color: open ? L.up : (paper ? '#9db4d2' : '#2a3d58') })); edge.scale.set(1.04, 0.5, 1.12); edge.position.y = 0.004   // a rim; accent for an open position
+    const bodies = new THREE.InstancedMesh(bodyGeo, mk(), NC), wicks = new THREE.InstancedMesh(bodyGeo, mk(), NC), vols = new THREE.InstancedMesh(bodyGeo, mk({ opacity: back ? 0 : 0.75 }), NC)
+    for (const m of [bodies, wicks, vols]) m.frustumCulled = false
+    const hit = new THREE.Mesh(hitGeo, new THREE.MeshBasicMaterial({ visible: false })); hit.position.y = (CH + 0.12) / 2
+    const label = labelSprite(ticker, paper); label.position.set(0, 0.045, CD / 2 + 0.17); mats.push(label.material)   // on the floor in front of the chart: never up over the panels
+    if (back) (label.material as THREE.SpriteMaterial).opacity = 0
+    group.add(plate, edge, bodies, wicks, vols, hit, label)
+    const ch: Chart3D = { ticker, idx, group, hit, bodies, wicks, vols, label, mats, back, open, candles: makeCandles(idx, 120) }
+    hit.userData.chart = ticker
+    layoutChart(ch, L)
+    charts.push(ch); g.add(group)
+    if (back) group.visible = false
+  })
   return g
 }
-let scapeGeom: THREE.PlaneGeometry | null = null
-let scapeGeomBack: THREE.PlaneGeometry | null = null
+const skylineGeo: THREE.BufferGeometry[] = []
 function disposeScape() {
-  scapeGeom?.dispose(); scapeGeom = null; scapeGeomBack?.dispose(); scapeGeomBack = null
   if (scapeTimer) clearInterval(scapeTimer); scapeTimer = null
-  if (scape) { scape.traverse((o) => { const mat = (o as THREE.Mesh).material as (THREE.Material & { map?: THREE.Texture | null }) | undefined; mat?.map?.dispose(); mat?.dispose() }); scape.removeFromParent() }
-  scape = null; tiles.length = 0
+  for (const ch of charts) { for (const m of ch.mats) { (m as THREE.SpriteMaterial).map?.dispose(); m.dispose() }; ch.bodies.dispose(); ch.wicks.dispose(); ch.vols.dispose(); (ch.hit.material as THREE.Material).dispose() }
+  for (const g of skylineGeo) g.dispose()
+  skylineGeo.length = 0
+  scape?.removeFromParent(); scape = null; charts.length = 0; popupCandles.clear()
+  for (const l of lights) l.removeFromParent()
+  lights.length = 0
+}
+const lights: THREE.Light[] = []
+
+// ── hover + click: the charts are the one thing in the scene that is not a panel, so they get their own ray (a press that lands on a panel is the panel's) ───────────────────────────────────────────────
+const hovered = ref<string | null>(null)
+const chartHint = ref('')
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2()
+function chartAt(cx: number, cy: number): Chart3D | null {
+  if (!stage || !scape) return null
+  const r = stage.canvas.getBoundingClientRect()
+  ndc.set(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1)
+  ray.setFromCamera(ndc, stage.camera)
+  const live = charts.filter((c) => c.group.visible)
+  const hit = ray.intersectObjects(live.map((c) => c.hit), false)[0]
+  if (!hit) return null
+  // a panel NEARER than the chart along the ray keeps the press (the wall is in front of the charts behind it) — one behind the chart does not (from behind, the wall is farther than the skyline)
+  const panelHit = ray.intersectObjects([...stage.panels.values()].filter((p) => p.group.visible).flatMap((p) => (p.minimized ? [p.bar] : [p.body, p.bar])), false)[0]
+  if (panelHit && panelHit.distance < hit.distance) return null
+  return live.find((c) => c.hit === hit.object) ?? null
+}
+function setHover(ch: Chart3D | null) {
+  const t = ch?.ticker ?? null
+  if (t === hovered.value) return
+  const was = charts.find((c) => c.ticker === hovered.value)
+  if (was) { was.group.scale.setScalar(1); was.label.scale.set(0.2, 0.058, 1) }
+  hovered.value = t
+  chartHint.value = t ? `${t}-USD — click to open its chart in the wall` : ''
+  if (ch) { ch.group.scale.setScalar(1.07); ch.label.scale.set(0.24, 0.07, 1) }
+  const cv = stage?.canvas; if (cv) cv.style.cursor = t ? 'pointer' : ''
+  stage?.invalidate()
+}
+let downAt: { x: number; y: number } | null = null
+const onMove = (e: PointerEvent) => { if (!downAt || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) < 5) setHover(chartAt(e.clientX, e.clientY)) }
+const onDown = (e: PointerEvent) => { downAt = { x: e.clientX, y: e.clientY } }
+const onUp = (e: PointerEvent) => {
+  const d = downAt; downAt = null
+  if (!d || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 5) return          // a drag is an orbit, not a click
+  const ch = chartAt(e.clientX, e.clientY)
+  if (ch) { setHover(null); openChart(ch.ticker) }
+}
+function listenForCharts(el: HTMLElement) { el.addEventListener('pointermove', onMove); el.addEventListener('pointerdown', onDown, true); el.addEventListener('pointerup', onUp) }
+function dropCharts(el: HTMLElement | null) { el?.removeEventListener('pointermove', onMove); el?.removeEventListener('pointerdown', onDown, true); el?.removeEventListener('pointerup', onUp) }
+
+/** a product's chart as a pop-up in the wall: the same candles as the 3D chart (the longer series), in the wall's free spot, the camera flying to it */
+function openChart(ticker: string) {
+  if (!stage) return
+  const ch = charts.find((c) => c.ticker === ticker); if (!ch) return
+  const id = `chart-${ticker}`
+  if (stage.panels.has(id)) { void stage.expand(id); return }
+  const L = look()
+  const content = candleContent({ width: 560, height: 320, candles: ch.candles, theme: props.theme })
+  popupCandles.set(id, content)
+  stage.addPopup({ id, title: `${ticker}-USD · 1h`, content, look: { curvature: L.panel.curvature, scanlines: L.panel.scanlines, vignette: false }, glow: L.panel.glow, resizable: true }, {})
+}
+/** a new price every few seconds: each 3D chart grows a candle (and an open pop-up's chart with it) */
+function tickCharts(L: Look) {
+  for (const ch of charts) {
+    const last = ch.candles[ch.candles.length - 1], open = last.close, drift = (Math.random() - 0.48) * open * 0.012
+    const close = Math.max(5, open + drift)
+    ch.candles.push({ start: last.start + 3_600_000, open, close, high: Math.max(open, close) * (1 + Math.random() * 0.005), low: Math.min(open, close) * (1 - Math.random() * 0.005), volume: 800 + Math.round(Math.random() * 2200) })
+    if (ch.candles.length > 160) ch.candles.shift()
+    layoutChart(ch, L)
+    const pop = popupCandles.get(`chart-${ch.ticker}`)
+    if (pop) { if (stage?.panels.has(`chart-${ch.ticker}`)) pop.update({ candles: ch.candles }); else popupCandles.delete(`chart-${ch.ticker}`) }
+  }
+  stage?.invalidate()
 }
 
 // ── Rotate: ONE click spins the camera a full 360° around the wall — the dashboard's scene turns the same way — so you see what is BEHIND it: the chart tiles and the floor that stretch away behind the wall ─────────
@@ -212,12 +287,13 @@ function poseAt(start: StageCameraPose, theta: number): StageCameraPose {
   return { position: rot(start.position), target: rot(start.target) }
 }
 const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
-/** what is behind the wall shows as the camera swings away from straight-on: the floor behind it, and the tiles standing there (seen from the front they would show through the panels' glass) */
+/** what is behind the wall shows as the camera swings away from straight-on: the floor behind it, and the charts standing there (seen from the front they would show through the panels' glass) */
 function updateBackMix() {
   if (!orbit || !floor || !scape) return
   const m = smooth(0.35, 0.9, Math.abs(orbit.getAzimuthalAngle()))
   ;(floor.material as THREE.ShaderMaterial).uniforms.uBack.value = m
-  for (const o of scape.children) if (o.userData.back) { o.visible = m > 0.01; ((o as THREE.Mesh).material as THREE.Material).opacity = m }
+  for (const ch of charts) if (ch.back) { ch.group.visible = m > 0.01; for (const mat of ch.mats) mat.opacity = m * (mat === ch.vols.material ? 0.75 : 1) }
+  if (m < 0.5 && hovered.value && charts.find((c) => c.ticker === hovered.value)?.back) setHover(null)
 }
 const takeCamera = () => cancelSpin(false)   // a press / the wheel anywhere on the scene is the user taking over: the spin stops where it is (as the dashboard's scene stops auto-rotating)
 function wireRotate(c: OrbitControls) { c.addEventListener('change', updateBackMix) }
@@ -260,6 +336,7 @@ function build(keepPose: StageCameraPose | null) {
     cameraPosition: [0, 0, 6],
     displayMenu: { colors: L.menu },
     barStyle: 'cockpit', barColors: L.bars,
+    onCursor: (c) => { const cv = stage?.canvas; if (cv) cv.style.cursor = hovered.value ? 'pointer' : c },
     onPanelActivate: (id) => { const p = stage!.facingPose(id, { margin: 0.04 }); if (p) void stage!.flyTo(p, 650) },
     onPanelControl: (id, control) => {
       const p = stage!.panels.get(id)!
@@ -294,18 +371,21 @@ function build(keepPose: StageCameraPose | null) {
   floor = makeFloor(L.floor, L.floorAlpha, -(TOTAL_H / 2) / ppu - 0.12)
   stage.scene.add(floor)
   listenForTakeover(el)
-  scape = makeScape(L, -(TOTAL_H / 2) / ppu - 0.12)
+  const amb = new THREE.AmbientLight(0xffffff, props.theme === 'paper' ? 1.5 : 1.15), sun = new THREE.DirectionalLight(0xffffff, props.theme === 'paper' ? 1.6 : 1.9)
+  sun.position.set(-1.4, 3, 2.2); lights.push(amb, sun); stage.scene.add(amb, sun)
+  scape = makeSkyline(L, -(TOTAL_H / 2) / ppu - 0.12)
   stage.scene.add(scape)
-  scapeTimer = setInterval(() => { for (const t of tiles) { t.series.push(t.series[t.series.length - 1] * (1 + (Math.random() - 0.48) * 0.016)); t.series.shift(); drawTile(t, L) } stage?.invalidate() }, 2600)
+  listenForCharts(el)
+  scapeTimer = setInterval(() => tickCharts(L), 2600)
   // start from the Overview (or where the camera was, when the theme was just switched)
   const start = keepPose ?? homePose()
   if (start) stage.setCameraPose(start)
   tiltTimer = setInterval(() => { const v = Math.round(Math.sin(Date.now() / 4000) * 90) / 100; gaugeRef?.update({ value: v, stance: v >= 0 ? 'net long' : 'net short' }) }, 2500)   // (rounded: the read-out prints the value as given)
-  ;(window as unknown as Record<string, unknown>).__ws3d = { stage, overview, recenter, tour, stopTour, openAbout, toggleRotate, spin, poseAt, rotating: () => rotating.value, get orbit() { return orbit }, get scape() { return scape }, get floor() { return floor }, theme: () => props.theme, layout: LAYOUT, setCaption: (t: string) => { caption.value = t },
+  ;(window as unknown as Record<string, unknown>).__ws3d = { stage, overview, recenter, tour, stopTour, openAbout, toggleRotate, spin, poseAt, rotating: () => rotating.value, get orbit() { return orbit }, openChart, charts: () => charts, hovered: () => hovered.value, chartAt: (x: number, y: number) => chartAt(x, y)?.ticker ?? null, get scape() { return scape }, get floor() { return floor }, theme: () => props.theme, layout: LAYOUT, setCaption: (t: string) => { caption.value = t },
     setTilt: (v: number) => { if (tiltTimer) clearInterval(tiltTimer); tiltTimer = null; gaugeRef?.update({ value: v, stance: v >= 0 ? 'net long' : 'net short' }) } }   // (tests + tools/capture-workspace.mjs drive the scene through it)
 }
 
-function teardown() { if (tiltTimer) clearInterval(tiltTimer); tiltTimer = null; if (floor) { floor.geometry.dispose(); (floor.material as THREE.Material).dispose() } floor = null; disposeScape(); spinToken++; rotating.value = false; orbit = null; dropTakeover(host.value); stage?.dispose(); stage = null; gaugeRef = null }
+function teardown() { if (tiltTimer) clearInterval(tiltTimer); tiltTimer = null; if (floor) { floor.geometry.dispose(); (floor.material as THREE.Material).dispose() } floor = null; disposeScape(); spinToken++; rotating.value = false; orbit = null; dropTakeover(host.value); dropCharts(host.value); hovered.value = null; chartHint.value = ''; stage?.dispose(); stage = null; gaugeRef = null }
 
 // ⓘ on a panel: what it is — a POP-UP that joins the wall in a free spot beside it (never over another panel), then the camera zooms to it; □ on the pop-up flies back, ✕ closes it
 const INFO: Record<PanelId, string[]> = {
@@ -329,9 +409,9 @@ function openAbout(id: PanelId) {
 // ── the zoom controls
 /** the Overview pose: every panel in frame, sitting a little high in the view so the floor grid shows beneath the workspace */
 function homePose(): StageCameraPose | null {
-  const p = stage?.framePose(undefined, { margin: 0.12 })
+  const p = stage?.framePose(undefined, { margin: 0.2 })
   if (!p) return null
-  const DROP = 0.17                                    // world units: the camera (and its look-at point) move DOWN, so the panels move UP the screen
+  const DROP = 0.24                                    // world units: the camera (and its look-at point) move DOWN, so the panels move UP the screen
   return { position: [p.position[0], p.position[1] - DROP, p.position[2]], target: [p.target[0], p.target[1] - DROP, p.target[2]] }
 }
 /** zoom the whole workspace OUT until every panel is in frame */
@@ -356,9 +436,9 @@ async function tour() {
     { text: 'Fly out — □ again restores the view you had', run: () => stage!.unexpand(undefined, { ms: 900 }), hold: 1300 },
     { text: 'Fly in on the chart …', run: () => stage!.expand('candle', { ms: 900 }), hold: 1400 },
     { text: '… and out again', run: () => stage!.unexpand(undefined, { ms: 900 }), hold: 1100 },
-    { text: 'ⓘ opens a pop-up in the wall — the camera flies to it', run: () => { tourPopup = 'about-wall'; openAbout('wall') }, hold: 2300 },
-    { text: 'Close it — and the camera flies back', run: async () => { await stage!.closePanel('about-wall', { ms: 900 }); tourPopup = null }, hold: 1200 },
-    { text: 'Rotate — a full 360° spin: the charts behind the wall come into view', run: () => spin(true), hold: 400 },
+    { text: 'Click a chart on the floor — it opens in the wall, and the camera flies to it', run: () => { tourPopup = 'chart-BTC'; openChart('BTC') }, hold: 2300 },
+    { text: 'Close it — and the camera flies back', run: async () => { await stage!.closePanel('chart-BTC', { ms: 900 }); tourPopup = null }, hold: 1200 },
+    { text: 'Rotate — a full 360° spin: the 3D charts behind the wall come into view', run: () => spin(true), hold: 400 },
     { text: 'Back out to the overview', run: () => overview(), hold: 1500 },
   ]
   for (const s of steps) { if (!alive()) break; caption.value = s.text; await s.run(); await sleep(s.hold) }
@@ -391,6 +471,7 @@ onBeforeUnmount(() => { tourToken++; teardown(); delete (window as unknown as Re
       <button class="ws3d-btn" :class="{ on: touring }" title="Play a tour: zoom out, fly in on a panel and out again, a pop-up joining the wall, a sweep around it" @click="tour">{{ touring ? '■ Stop' : '▶ Tour' }}</button>
     </div>
     <div v-if="caption" class="ws3d-caption" role="status">{{ caption }}</div>
+    <div v-else-if="chartHint" class="ws3d-charthint" role="status">{{ chartHint }}</div>
     <div class="ws3d-hint">scroll to <b>zoom</b> · drag to <b>orbit</b> · <b>⟳</b> spins 360° round the wall · <b>□</b> expands a panel (and flies back) · <b>ⓘ</b> opens a pop-up beside it · double-click a title bar to face it · right-click a panel for its display menu · the look follows the Theme menu</div>
   </div>
 </template>
@@ -406,5 +487,6 @@ onBeforeUnmount(() => { tourToken++; teardown(); delete (window as unknown as Re
 .ws3d-btn { font: 600 11px ui-monospace, monospace; padding: 5px 11px; border-radius: 4px; cursor: pointer; border: 1px solid var(--btn-border); background: var(--btn-bg); color: var(--btn-ink); }
 .ws3d-btn:hover, .ws3d-btn.on { color: var(--btn-hover-ink); background: var(--ink); border-color: var(--ink); }
 .ws3d-caption { position: absolute; left: 50%; bottom: 46px; transform: translateX(-50%); font: 700 14px ui-monospace, monospace; padding: 8px 16px; border-radius: 6px; pointer-events: none; white-space: nowrap; background: var(--cap-bg); color: var(--cap-ink); }
+.ws3d-charthint { position: absolute; left: 50%; bottom: 62px; transform: translateX(-50%); font: 700 12px ui-monospace, monospace; padding: 5px 12px; border-radius: 6px; pointer-events: none; white-space: nowrap; background: var(--cap-bg); color: var(--cap-ink); opacity: 0.92; }
 .ws3d-hint { position: absolute; left: 50%; transform: translateX(-50%); bottom: 8px; max-width: calc(100% - 24px); text-align: center; font: 11px ui-monospace, monospace; pointer-events: none; color: var(--hint); background: var(--btn-bg); padding: 3px 12px; border-radius: 12px; }
 </style>

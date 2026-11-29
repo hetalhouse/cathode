@@ -81,13 +81,13 @@ test.describe('demo: the 3D Workspace tab', () => {
     expect(await page.evaluate(() => (window as any).__ws3d.stage.panels.get('candle').maximized)).toBe(false);
   });
 
-  test('▶ Tour demonstrates the whole vocabulary by itself — zoom out, FLY IN on a panel and FLY OUT again, a pop-up joining the wall (and the camera flying back), a full 360° spin round the wall — and ends where it began', async ({ page }) => {
+  test('▶ Tour demonstrates the whole vocabulary by itself — zoom out, FLY IN on a panel and FLY OUT again, a click on a 3D chart on the floor opening it in the wall (and the camera flying back), a full 360° spin round the wall — and ends where it began', async ({ page }) => {
     test.setTimeout(90_000);
     await open(page);
     await settle(page);
     const home = await dist(page);
     const caption = page.locator('.ws3d-caption');
-    const st = (f: string) => page.evaluate((x) => { const w = (window as any).__ws3d; return x === 'expanded' ? w.stage.expandedId : x === 'popup' ? w.stage.panels.has('about-wall') : x === 'rotating' ? w.rotating() : null; }, f);
+    const st = (f: string) => page.evaluate((x) => { const w = (window as any).__ws3d; return x === 'expanded' ? w.stage.expandedId : x === 'popup' ? w.stage.panels.has('chart-BTC') : x === 'rotating' ? w.rotating() : null; }, f);
     await page.getByRole('button', { name: '▶ Tour' }).click();
     await expect(caption).toContainText('Zoom out', { timeout: 4000 });
     await expect(caption).toContainText('Fly in', { timeout: 6000 });
@@ -96,7 +96,7 @@ test.describe('demo: the 3D Workspace tab', () => {
     expect(await dist(page), 'the camera flew in').toBeLessThan(home * 0.7);
     await expect(caption).toContainText('Fly out', { timeout: 8000 });
     await expect.poll(() => st('expanded'), { timeout: 4000 }).toBeNull();                              // …and out: the view from before
-    await expect(caption).toContainText('pop-up', { timeout: 12_000 });
+    await expect(caption).toContainText('Click a chart', { timeout: 12_000 });
     await expect.poll(() => st('popup'), { timeout: 4000 }).toBe(true);                                 // a pop-up joined the wall
     await expect(caption).toContainText('Close it', { timeout: 6000 });
     await expect.poll(() => st('popup'), { timeout: 4000 }).toBe(false);                                // closed; the camera flies back
@@ -193,13 +193,13 @@ test.describe('demo: the 3D Workspace tab', () => {
     await settle(page);
     const home = await page.evaluate(() => { const p = (window as any).__ws3d.stage.getCameraPose(); return [...p.position]; });
     const state = () => page.evaluate(() => { const w = (window as any).__ws3d, p = w.stage.camera.position, u = w.floor.material.uniforms.uBack.value as number;
-      const back = w.scape.children.filter((c: any) => c.userData.back); return { rot: w.rotating() as boolean, az: Math.atan2(p.x, p.z) as number, mix: u, backVisible: back.filter((c: any) => c.visible).length as number, backOpacity: Math.max(...back.map((c: any) => c.material.opacity)) as number, pos: [p.x, p.y, p.z] }; });
+      const back = w.charts().filter((c: any) => c.back); return { rot: w.rotating() as boolean, az: Math.atan2(p.x, p.z) as number, mix: u, backVisible: back.filter((c: any) => c.group.visible).length as number, backOpacity: Math.max(...back.map((c: any) => c.mats[0].opacity)) as number, pos: [p.x, p.y, p.z] }; });
     const btn = page.getByRole('button', { name: /Rotate|■ Spin/ });
     const s0 = await state();
     expect(s0.mix, 'from the front the floor behind the wall is hidden').toBe(0); expect(s0.backVisible, '…and so are the tiles behind it').toBe(0);
     await btn.click();
     await expect(btn).toHaveText('■ Spin'); await expect(btn).toHaveAttribute('aria-pressed', 'true');
-    // follow the camera round: its angle about the wall, unwrapped, must cover a FULL turn; behind the wall the back tiles and the floor are fully shown
+    // follow the camera round: its angle about the wall, unwrapped, must cover a FULL turn; behind the wall the 3D charts and the floor are fully shown
     let prev = s0.az, total = 0, maxMix = 0, maxOpacity = 0, maxVisible = 0;
     for (let i = 0; i < 300; i++) {
       await page.waitForTimeout(150);
@@ -210,7 +210,7 @@ test.describe('demo: the 3D Workspace tab', () => {
     }
     expect(Math.abs(total), 'a FULL 360° turn (2π)').toBeGreaterThan(2 * Math.PI * 0.93);
     expect(maxMix, 'the whole floor appeared behind the wall').toBeGreaterThan(0.95);
-    expect(maxOpacity, 'the tiles behind the wall came fully into view').toBeGreaterThan(0.95); expect(maxVisible, '18 tiles + their 18 labels').toBe(36);
+    expect(maxOpacity, 'the charts behind the wall came fully into view').toBeGreaterThan(0.95); expect(maxVisible, 'all twelve charts behind the wall').toBe(12);
     // it ends exactly where it began, with the back hidden again
     await expect(btn).toHaveText('⟳ Rotate', { timeout: 5000 });
     await page.waitForTimeout(400);
@@ -239,41 +239,110 @@ test.describe('demo: the 3D Workspace tab', () => {
     (await state()).pos.forEach((v: number, k: number) => expect(Math.abs(v - home[k])).toBeLessThan(0.05));
   });
 
-  test('a SCAPE of chart tiles: twelve in front of the wall, eighteen BEHIND it — flat on the floor, below every panel, live — the back ones hidden from the front and fading in as the camera swings round; replaced (not duplicated) on a theme change', async ({ page }) => {
+  test('a SKYLINE of REAL 3D candlestick charts: six in front of the wall, twelve BEHIND it — lit, with depth, standing on the floor below every panel, live — the back ones hidden from the front and fading in as the camera swings round; rebuilt (not duplicated) on a theme change', async ({ page }) => {
     await open(page);
-    const info = () => page.evaluate(() => { const w = (window as any).__ws3d, st = w.stage, g = w.scape; if (!g) return null;
-      const tiles = g.children.filter((c: any) => c.isMesh), labels = g.children.filter((c: any) => c.isSprite), front = tiles.filter((t: any) => !t.userData.back), back = tiles.filter((t: any) => t.userData.back);
+    const info = () => page.evaluate(() => { const w = (window as any).__ws3d, st = w.stage, cs = w.charts(); if (!w.scape) return null;
       let lowest = 9; for (const p of st.panels.values()) lowest = Math.min(lowest, p.group.position.y - p.content.height / st.pxPerUnit / 2);
-      return { tiles: tiles.length, labels: labels.length, front: front.length, back: back.length, flat: tiles.every((t: any) => Math.abs(t.rotation.x + Math.PI / 2) < 1e-6), belowWall: tiles.every((t: any) => t.position.y < lowest),
-        frontIn: front.every((t: any) => t.position.z > 0), backBehind: back.every((t: any) => t.position.z < 0), backHidden: back.every((t: any) => !t.visible), copies: st.scene.children.filter((c: any) => c.name === 'scape').length as number,
-        floorY: w.floor.position.y as number, tileY: tiles[0].position.y as number }; });
+      const c0 = cs[0], m = c0.bodies.matrix ?? null; void m;
+      const mat = new c0.bodies.instanceMatrix.array.constructor(16); void mat;
+      const lights = st.scene.children.filter((c: any) => c.isLight).length as number;
+      // an instance's depth: the third scale component of its matrix (column 2)
+      const a = c0.bodies.instanceMatrix.array as Float32Array, depth = Math.hypot(a[8], a[9], a[10]);
+      return { n: cs.length, front: cs.filter((c: any) => !c.back).length, back: cs.filter((c: any) => c.back).length, candles: c0.bodies.count as number, depth: depth as number, lit: !!c0.bodies.material.isMeshLambertMaterial, lights,
+        belowWall: cs.every((c: any) => c.group.position.y < lowest), frontIn: cs.filter((c: any) => !c.back).every((c: any) => c.group.position.z > 0), backBehind: cs.filter((c: any) => c.back).every((c: any) => c.group.position.z < 0),
+        backHidden: cs.filter((c: any) => c.back).every((c: any) => !c.group.visible), copies: st.scene.children.filter((c: any) => c.name === 'scape').length as number, floorY: w.floor.position.y as number, baseY: c0.group.position.y as number }; });
     const a = (await info())!;
-    expect(a.front).toBe(12); expect(a.back).toBe(18); expect(a.labels, 'a ticker label per tile').toBe(30);
-    expect(a.flat, 'lying flat on the floor').toBe(true); expect(a.belowWall, 'below every panel').toBe(true);
-    expect(a.frontIn, 'twelve in front of the wall').toBe(true); expect(a.backBehind, 'eighteen behind it').toBe(true);
-    expect(a.backHidden, 'hidden from the front: they would show through the panels\' glass').toBe(true);
-    expect(a.tileY, 'on the floor').toBeCloseTo(a.floorY, 1); expect(a.copies).toBe(1);
-    // live: the tiles' price lines tick (a tile's texture is redrawn)
-    const hash = () => page.evaluate(() => { const t = (window as any).__ws3d.scape.children.find((c: any) => c.isMesh); const cv = t.material.map.image as HTMLCanvasElement; return cv.toDataURL().length + ':' + cv.toDataURL().slice(-40); });
+    expect(a.n).toBe(18); expect(a.front).toBe(6); expect(a.back).toBe(12);
+    expect(a.candles, 'a candle is a box: 26 of them per chart').toBe(26);
+    expect(a.depth, 'REAL depth (each candle is a box with thickness), not a flat card').toBeGreaterThan(0.05);
+    expect(a.lit, 'lit, shaded surfaces').toBe(true); expect(a.lights).toBe(2);
+    expect(a.belowWall, 'below every panel').toBe(true); expect(a.frontIn).toBe(true); expect(a.backBehind).toBe(true); expect(a.backHidden, 'hidden from the front').toBe(true);
+    expect(a.baseY, 'on the floor').toBeCloseTo(a.floorY, 1); expect(a.copies).toBe(1);
+    // live: a new candle every few seconds (the instances are rewritten)
+    const hash = () => page.evaluate(() => { const a = (window as any).__ws3d.charts()[0].bodies.instanceMatrix.array as Float32Array; let h = 0; for (let i = 0; i < a.length; i += 3) h = (h * 31 + Math.round(a[i] * 1e4)) | 0; return h; });
     const h0 = await hash(); await page.waitForTimeout(3200);
-    expect(await hash(), 'the tile redrew (a new price point)').not.toBe(h0);
-    // drawn: the strip under the wall changes when the scape is hidden
-    const strip = { x: 100, y: 770, width: 1300, height: 110 };
-    const shot = async (v: boolean) => { await page.evaluate((vis) => { const w = (window as any).__ws3d; w.scape.visible = vis; w.stage.invalidate(); }, v); await page.waitForTimeout(200); return (await page.screenshot({ clip: strip })).toString('base64'); };
+    expect(await hash(), 'a new candle').not.toBe(h0);
+    // drawn: the strip under the wall changes when they are hidden
+    const strip = { x: 100, y: 700, width: 1300, height: 190 };
+    const shot = async (v: boolean) => { await page.evaluate((vis) => { const w = (window as any).__ws3d; w.scape.visible = vis; w.stage.invalidate(); }, v); await page.waitForTimeout(250); return (await page.screenshot({ clip: strip })).toString('base64'); };
     expect(await shot(true)).not.toBe(await shot(false));
     await page.evaluate(() => { (window as any).__ws3d.scape.visible = true; });
-    // from the BACK the floor and the tiles behind the wall are there; back at the front they are hidden again
-    const mix = () => page.evaluate(() => { const w = (window as any).__ws3d; return { m: w.floor.material.uniforms.uBack.value as number, vis: w.scape.children.filter((c: any) => c.userData.back && c.visible).length as number }; });
+    // from behind they are shown, at the front hidden again
+    const mix = () => page.evaluate(() => { const w = (window as any).__ws3d; return { m: w.floor.material.uniforms.uBack.value as number, vis: w.charts().filter((c: any) => c.back && c.group.visible).length as number }; });
     await page.evaluate(() => { const w = (window as any).__ws3d; (window as any).__home = w.stage.getCameraPose(); w.stage.setCameraPose(w.poseAt((window as any).__home, Math.PI)); });
     await page.waitForTimeout(900);
-    const behind = await mix(); expect(behind.m).toBeGreaterThan(0.95); expect(behind.vis, '18 tiles + 18 labels').toBe(36);
-    await page.evaluate(() => { const w = (window as any).__ws3d; w.stage.setCameraPose((window as any).__home); });
+    const behind = await mix(); expect(behind.m).toBeGreaterThan(0.95); expect(behind.vis).toBe(12);
+    await page.evaluate(() => { (window as any).__ws3d.stage.setCameraPose((window as any).__home); });
     await page.waitForTimeout(900);
     const front = await mix(); expect(front.m).toBe(0); expect(front.vis).toBe(0);
-    // the theme change rebuilds it in the new colours — one scape, not two
+    // the theme change rebuilds them in the new colours — one skyline, not two; the lights do not pile up
     await page.locator('.demo-bar select').first().selectOption('amber');
     await page.waitForTimeout(1200);
     const b = (await info())!;
-    expect(b.copies).toBe(1); expect(b.front).toBe(12); expect(b.back).toBe(18);
+    expect(b.copies).toBe(1); expect(b.n).toBe(18); expect(b.lights).toBe(2);
+  });
+
+  /** a chart's centre as a client point (through the CURRENT camera) */
+  const chartPoint = (page: Page, ticker: string) => page.evaluate((t) => { const w = (window as any).__ws3d, st = w.stage, ch = w.charts().find((c: any) => c.ticker === t); const v = ch.hit.getWorldPosition(new ch.hit.position.constructor()); v.project(st.camera); const r = st.canvas.getBoundingClientRect(); return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height }; }, ticker);
+  const overlaps = (page: Page, id: string) => page.evaluate(([pid]) => { const st = (window as any).__ws3d.stage, ppu = st.pxPerUnit; const fp = (p: any) => { const w = p.content.width / ppu, h = p.content.height / ppu, b = 26 / ppu; return { x0: p.group.position.x - w / 2, x1: p.group.position.x + w / 2, y0: p.group.position.y - h / 2, y1: p.group.position.y + h / 2 + b }; };
+    const a = fp(st.panels.get(pid)); return [...st.panels.entries()].filter(([k, p]: [string, any]) => { if (k === pid) return false; const b = fp(p); return a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0; }).map(([k]: [string, any]) => k) as string[]; }, [id]);
+
+  test('the 3D charts are INTERACTIVE: hover highlights one (a hint, a pointer cursor), a click opens THAT product\'s chart as a pop-up in the wall — same data, free spot, the camera flying to it — and □ flies back', async ({ page }) => {
+    await open(page);
+    await settle(page);
+    const pose = () => page.evaluate(() => { const p = (window as any).__ws3d.stage.getCameraPose(); return [...p.position]; });
+    const home = await pose();
+    const eth = await chartPoint(page, 'ETH');
+    await page.mouse.move(eth.x, eth.y);
+    await expect.poll(() => page.evaluate(() => (window as any).__ws3d.hovered())).toBe('ETH');
+    await expect(page.locator('.ws3d-charthint')).toContainText('ETH-USD — click to open its chart');
+    expect(await page.evaluate(() => (window as any).__ws3d.stage.canvas.style.cursor), 'a pointer over a chart').toBe('pointer');
+    expect(await page.evaluate(() => (window as any).__ws3d.charts().find((c: any) => c.ticker === 'ETH').group.scale.x), 'the hovered chart rises a little').toBeGreaterThan(1.04);
+    await page.mouse.move(700, 300);                                                        // over a panel: not a chart
+    await expect.poll(() => page.evaluate(() => (window as any).__ws3d.hovered())).toBeNull();
+    await expect(page.locator('.ws3d-charthint')).toHaveCount(0);
+    // click ETH
+    await page.mouse.click(eth.x, eth.y);
+    await expect.poll(() => page.evaluate(() => (window as any).__ws3d.stage.panels.has('chart-ETH')), { timeout: 5000 }).toBe(true);
+    await page.waitForTimeout(1200); await settle(page);
+    const popup = await page.evaluate(() => { const w = (window as any).__ws3d, p = w.stage.panels.get('chart-ETH'), ch = w.charts().find((c: any) => c.ticker === 'ETH'); return { title: p.title as string, expanded: w.stage.expandedId as string, last: p.content.model.candles?.value?.slice(-1)[0]?.close ?? null, mine: ch.candles[ch.candles.length - 1].close as number }; });
+    expect(popup.title).toBe('ETH-USD · 1H'.replace('1H', '1h')); expect(popup.expanded).toBe('chart-ETH');
+    expect(popup.last === null || Math.abs(popup.last - popup.mine) / popup.mine < 0.05, 'the pop-up shows the same data').toBe(true);
+    expect(await overlaps(page, 'chart-ETH'), 'it joined the wall in a free spot').toEqual([]);
+    expect(await page.locator('.ws3d-charthint').count(), 'the hint went away with the click').toBe(0);
+    // □ → the view from before
+    const m = await page.evaluate(() => (window as any).__ws3d.stage.clientPointForControl('chart-ETH', 'maximize'));
+    await page.mouse.click(m.x, m.y);
+    await page.waitForTimeout(1000); await settle(page);
+    const back = await pose();
+    back.forEach((v: number, k: number) => expect(Math.abs(v - home[k]), 'flew back to the prior view').toBeLessThan(0.03));
+  });
+
+  test('a press that lands on a PANEL is the panel\'s (no chart opens), and a DRAG that starts on a chart is an orbit, not a click', async ({ page }) => {
+    await open(page);
+    await settle(page);
+    const openCharts = () => page.evaluate(() => [...(window as any).__ws3d.stage.panels.keys()].filter((k: string) => k.startsWith('chart-')) as string[]);
+    await page.mouse.click(300, 300);                                                       // a grid cell of the Open positions panel
+    await page.waitForTimeout(500);
+    expect(await openCharts()).toEqual([]);
+    const sol = await chartPoint(page, 'SOL');
+    await page.mouse.move(sol.x, sol.y); await page.mouse.down(); await page.mouse.move(sol.x + 60, sol.y - 10, { steps: 6 }); await page.mouse.up();
+    await page.waitForTimeout(600);
+    expect(await openCharts(), 'a drag orbited the camera; it did not open the chart').toEqual([]);
+  });
+
+  test('from BEHIND the wall the charts there are clickable too (the wall is behind them from that side, not in front)', async ({ page }) => {
+    await open(page);
+    await settle(page);
+    await page.evaluate(() => { const w = (window as any).__ws3d; (window as any).__home = w.stage.getCameraPose(); w.stage.setCameraPose(w.poseAt((window as any).__home, 200 * Math.PI / 180)); });
+    await page.waitForTimeout(1000);
+    // pick a back chart that is on screen and not hidden behind another one
+    const target = await page.evaluate(() => { const w = (window as any).__ws3d, st = w.stage; const r = st.canvas.getBoundingClientRect(); let best: any = null;
+      for (const c of w.charts().filter((x: any) => x.back && x.group.visible)) { const v = c.hit.getWorldPosition(new c.hit.position.constructor()); v.project(st.camera); const x = r.left + (v.x + 1) / 2 * r.width, y = r.top + (1 - v.y) / 2 * r.height;
+        if (x > r.left + 80 && x < r.right - 80 && y > r.top + 120 && y < r.bottom - 60 && w.chartAt(x, y) === c.ticker && (!best || v.z < best.z)) best = { t: c.ticker, x, y, z: v.z }; }   // (one that is really hittable at its centre: a nearer chart may stand in front of another)
+      return best; });
+    expect(target, 'a back chart is on screen from behind').not.toBeNull();
+    await page.mouse.click(target.x, target.y);
+    await expect.poll(() => page.evaluate((t) => (window as any).__ws3d.stage.panels.has('chart-' + t), target.t), { timeout: 5000 }).toBe(true);
   });
 });
