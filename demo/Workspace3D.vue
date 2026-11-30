@@ -121,10 +121,9 @@ function makeFloor(color: string, alpha: number, y: number) {
   return m
 }
 
-// ── the SKYLINE: real 3D candlestick charts standing on the floor — lit, with depth, every candle a box — six in front of the wall and twelve behind it. Hover one, click it: that product's chart opens as a
+// ── the SKYLINE: real 3D candlestick charts standing on the floor BEHIND the wall — lit, with depth, every candle a box. Hover one, click it: that product's chart opens as a
 //    pop-up in the wall (the camera flies to it; □ flies back). They are the same data the pop-up shows, ticking live. ───────────────────────────────────────────────────────────────────────────────────────────
-const TICKERS = ['BTC', 'ETH', 'SOL', 'AVAX', 'LINK', 'DOGE', 'ADA', 'XRP', 'AAPL', 'MSFT', 'NVDA', 'TSLA', 'BNB', 'LTC', 'DOT', 'ATOM', 'UNI', 'AAVE']
-const FRONT_N = 6                                   // the first six stand in front of the wall; the rest behind it
+const TICKERS = ['ADA', 'XRP', 'AAPL', 'MSFT', 'NVDA', 'TSLA', 'BNB', 'LTC', 'DOT', 'ATOM', 'UNI', 'AAVE']   // twelve, standing behind the wall (a row of six in front of it covered too much of the wall, so there is none)
 const NC = 26                                       // candles in a 3D chart (the pop-up shows the longer series they are the end of)
 const CW = 0.62, CH = 0.27, CD = 0.17               // a chart's footprint (w × d) and height, in world units
 interface Chart3D { ticker: string; idx: number; group: THREE.Group; hit: THREE.Mesh; bodies: THREE.InstancedMesh; wicks: THREE.InstancedMesh; vols: THREE.InstancedMesh; label: THREE.Sprite; mats: THREE.Material[]; back: boolean; open: boolean; candles: OHLCVCandle[] }
@@ -176,10 +175,9 @@ function makeSkyline(L: Look, floorY: number): THREE.Group {
   const bodyGeo = new THREE.BoxGeometry(1, 1, 1), plateGeo = new THREE.BoxGeometry(CW + 0.07, 0.016, CD + 0.07), hitGeo = new THREE.BoxGeometry(CW + 0.08, CH + 0.12, CD + 0.08)
   skylineGeo.push(bodyGeo, plateGeo, hitGeo)
   TICKERS.forEach((ticker, idx) => {
-    const back = idx >= FRONT_N, k = back ? idx - FRONT_N : idx
+    const back = true, k = idx
     const group = new THREE.Group()
-    if (!back) group.position.set((idx - (FRONT_N - 1) / 2) * 0.84, floorY, 1.0)   // (far enough out that, seen from the front, they stand BELOW the wall — never over its panels)
-    else { const r = Math.floor(k / 6), c = k % 6; group.position.set((c - 2.5) * 0.9 + (r % 2) * 0.22, floorY, -0.95 - r * 0.7); group.rotation.y = Math.PI }   // turned to face the way you look at them from behind
+    { const r = Math.floor(k / 6), c = k % 6; group.position.set((c - 2.5) * 0.9 + (r % 2) * 0.22, floorY, -0.95 - r * 0.7); group.rotation.y = Math.PI }   // turned to face the way you look at them from behind
     const mats: THREE.Material[] = []
     const mk = (extra: object = {}) => { const m = new THREE.MeshLambertMaterial({ transparent: true, opacity: back ? 0 : 1, ...extra }); mats.push(m); return m }
     const open = idx % 4 === 0
@@ -409,9 +407,9 @@ function openAbout(id: PanelId) {
 // ── the zoom controls
 /** the Overview pose: every panel in frame, sitting a little high in the view so the floor grid shows beneath the workspace */
 function homePose(): StageCameraPose | null {
-  const p = stage?.framePose(undefined, { margin: 0.2 })
+  const p = stage?.framePose(undefined, { margin: 0.12 })
   if (!p) return null
-  const DROP = 0.24                                    // world units: the camera (and its look-at point) move DOWN, so the panels move UP the screen
+  const DROP = 0.17                                    // world units: the camera (and its look-at point) move DOWN, so the panels move UP the screen
   return { position: [p.position[0], p.position[1] - DROP, p.position[2]], target: [p.target[0], p.target[1] - DROP, p.target[2]] }
 }
 /** zoom the whole workspace OUT until every panel is in frame */
@@ -436,8 +434,8 @@ async function tour() {
     { text: 'Fly out — □ again restores the view you had', run: () => stage!.unexpand(undefined, { ms: 900 }), hold: 1300 },
     { text: 'Fly in on the chart …', run: () => stage!.expand('candle', { ms: 900 }), hold: 1400 },
     { text: '… and out again', run: () => stage!.unexpand(undefined, { ms: 900 }), hold: 1100 },
-    { text: 'Click a chart on the floor — it opens in the wall, and the camera flies to it', run: () => { tourPopup = 'chart-BTC'; openChart('BTC') }, hold: 2300 },
-    { text: 'Close it — and the camera flies back', run: async () => { await stage!.closePanel('chart-BTC', { ms: 900 }); tourPopup = null }, hold: 1200 },
+    { text: 'ⓘ opens a pop-up in the wall — the camera flies to it', run: () => { tourPopup = 'about-wall'; openAbout('wall') }, hold: 2300 },
+    { text: 'Close it — and the camera flies back', run: async () => { await stage!.closePanel('about-wall', { ms: 900 }); tourPopup = null }, hold: 1200 },
     { text: 'Rotate — a full 360° spin: the 3D charts behind the wall come into view', run: () => spin(true), hold: 400 },
     { text: 'Back out to the overview', run: () => overview(), hold: 1500 },
   ]
