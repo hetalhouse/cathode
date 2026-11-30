@@ -168,7 +168,7 @@ test.describe('demo: the 3D Workspace tab', () => {
     await expect(page.locator('[data-testid="ws3d"]')).toHaveClass(/t-amber/);
   });
 
-  test('a FLOOR GRID lies under the workspace: in the scene, below every panel, in the theme\'s colour — and it never draws over a panel\'s content', async ({ page }) => {
+  test('a FLOOR GRID lies under the workspace: in the scene, below every panel, in the theme\'s colour — one plane, always visible', async ({ page }) => {
     await open(page);
     await settle(page);
     const f = await page.evaluate(() => { const w = (window as any).__ws3d, st = w.stage; const fl = w.floor;
@@ -181,10 +181,7 @@ test.describe('demo: the 3D Workspace tab', () => {
     const strip = { x: 200, y: 800, width: 1100, height: 80 };
     const shot = async (floorVisible: boolean, clip: { x: number; y: number; width: number; height: number }) => { await page.evaluate((v) => { const w = (window as any).__ws3d; w.floor.visible = v; w.stage.invalidate(); }, floorVisible); await page.waitForTimeout(200); return (await page.screenshot({ clip })).toString('base64'); };
     expect(await shot(true, strip), 'the floor is drawn under the workspace').not.toBe(await shot(false, strip));
-    // … but the panels' bodies are untouched by it (the floor lies in FRONT of them, below, never across their glass)
-    const logBody = await page.evaluate(() => { const st = (window as any).__ws3d.stage; const a = st.clientPointForContent('log', 40, 40), b = st.clientPointForContent('wall', 40, 40); return [a, b] as { x: number; y: number }[]; });
-    for (const pt of logBody) { const clip = { x: Math.round(pt.x), y: Math.round(pt.y), width: 260, height: 120 };
-      expect(await shot(true, clip), 'the floor does not cross a panel\'s content').toBe(await shot(false, clip)); }
+    // … and the floor is faint behind the wall (min strength .5), full in front — so it reads as ONE plane under the workspace
   });
 
   test('⟳ Rotate spins the camera a FULL 360° around the wall — exposing the charts behind it — and lands exactly where it began; the button stops it (flying home), a drag takes the camera where it is', async ({ page }) => {
@@ -327,5 +324,30 @@ test.describe('demo: the 3D Workspace tab', () => {
     await page.mouse.move(t.x, t.y); await page.mouse.down(); await page.mouse.move(t.x + 60, t.y - 10, { steps: 6 }); await page.mouse.up();
     await page.waitForTimeout(600);
     expect(await openCharts(), 'a drag orbited the camera; it did not open the chart').toEqual([]);
+  });
+
+  test('a click on a card of the CHARTS WALL opens that card\'s chart as a pop-up in the wall (a free spot, the camera flying to it, □ flies back); the theme drop-down says what the scene is; the floor behind the wall is always visible', async ({ page }) => {
+    test.setTimeout(90_000);
+    await open(page);
+    await settle(page);
+    // the drop-down names the theme in force
+    expect(await page.evaluate(() => { const s = document.querySelector('.demo-bar select') as HTMLSelectElement; return s.selectedOptions[0].textContent!.trim(); })).toBe('Paper (light)');
+    // the floor behind the wall is there from the front (fainter), not only after a rotation
+    const behind = await page.evaluate(() => { const f = (window as any).__ws3d.floor.material; return f.fragmentShader.includes('max(uBack, 0.5)') && f.uniforms.uBack.value === 0; });
+    expect(behind, 'at the front the behind-the-wall floor is drawn (min strength .5), not discarded').toBe(true);
+    // click a card in the wall
+    const before = await page.evaluate(() => [...(window as any).__ws3d.stage.getCameraPose().position] as number[]);
+    const pt = await page.evaluate(() => { const st = (window as any).__ws3d.stage, p = st.panels.get('wall'), r = st.canvas.getBoundingClientRect(); const v = p.group.position.clone(); v.x -= p.content.width / st.pxPerUnit / 4; v.y += p.content.height / st.pxPerUnit / 6; v.project(st.camera); return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height }; });
+    await page.mouse.click(pt.x, pt.y);
+    await expect.poll(() => page.evaluate(() => [...(window as any).__ws3d.stage.panels.keys()].filter((k: string) => k.startsWith('wallchart-')).length), { timeout: 6000 }).toBe(1);
+    await page.waitForTimeout(1200); await settle(page);
+    const id = await page.evaluate(() => [...(window as any).__ws3d.stage.panels.keys()].find((k: string) => k.startsWith('wallchart-')) as string);
+    expect(await page.evaluate(() => (window as any).__ws3d.stage.expandedId)).toBe(id);
+    expect(await overlaps(page, id), 'it joined the wall in a free spot').toEqual([]);
+    const m = await page.evaluate((x) => (window as any).__ws3d.stage.clientPointForControl(x, 'maximize'), id);
+    await page.mouse.click(m.x, m.y);
+    await page.waitForTimeout(1000); await settle(page);
+    const after = await page.evaluate(() => [...(window as any).__ws3d.stage.getCameraPose().position] as number[]);
+    after.forEach((v, k) => expect(Math.abs(v - before[k]), 'flew back').toBeLessThan(0.03));
   });
 });

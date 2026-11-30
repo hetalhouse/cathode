@@ -14,6 +14,7 @@ import { gridContent, gaugeContent, logContent, candleContent, candleWallContent
 import { candles as series, overlays, markers, wallCells } from './candleData'
 import type { LogEntry } from '../src/CanvasLog'
 import type { OHLCVCandle } from '../src/CanvasCandle'
+import type { WallCell } from '../src/CanvasCandleWall'
 
 type Theme = 'none' | 'phosphor' | 'amber' | 'paper'
 const props = defineProps<{ theme: Theme }>()
@@ -107,7 +108,7 @@ function makeFloor(color: string, alpha: number, y: number) {
         float minor = lines(vP.xz, uCell), major = lines(vP.xz, uCell * 5.0);
         float fade = smoothstep(uFar, 1.5, length(vP.xz));
         // seen from the front, only IN FRONT of the panels (a ledge they hover over) — never behind their glass, where it would cross their text; as the camera swings round to the side / back (uBack → 1) the whole floor appears
-        float front = max(smoothstep(0.0, 0.4, vP.z), uBack);
+        float front = max(smoothstep(0.0, 0.4, vP.z), max(uBack, 0.5));   // (behind the wall it is always there, fainter; it comes up to full as the camera swings round)
         float a = max(minor * 0.55, major) * fade * front * uAlpha;
         if (a < 0.004) discard;
         gl_FragColor = vec4(uColor, a);
@@ -261,6 +262,15 @@ function openChart(ticker: string) {
   stage.addPopup({ id, title: `${ticker}-USD · 1h`, content, look: { curvature: L.panel.curvature, scanlines: L.panel.scanlines, vignette: false }, glow: L.panel.glow, resizable: true }, {})
 }
 /** a new price every few seconds: each 3D chart grows a candle (and an open pop-up's chart with it) */
+/** a click on a card of the Charts wall opens that card's chart as a pop-up in the wall (a free spot, the camera flying to it; □ flies back) */
+function openWallCard(cell?: WallCell) {
+  if (!stage || !cell || pressMoved) return
+  const id = `wallchart-${cell.id}`
+  if (stage.panels.has(id)) { void stage.expand(id); return }
+  const L = look()
+  const content = candleContent({ width: 560, height: 320, candles: cell.candles, overlays: cell.overlays, theme: props.theme })
+  stage.addPopup({ id, title: `${cell.title} · 1h`, content, look: { curvature: L.panel.curvature, scanlines: L.panel.scanlines, vignette: false }, glow: L.panel.glow, resizable: true }, {})
+}
 function tickCharts(L: Look) {
   for (const ch of charts) {
     const last = ch.candles[ch.candles.length - 1], open = last.close, drift = (Math.random() - 0.48) * open * 0.012
@@ -295,8 +305,12 @@ function updateBackMix() {
 }
 const takeCamera = () => cancelSpin(false)   // a press / the wheel anywhere on the scene is the user taking over: the spin stops where it is (as the dashboard's scene stops auto-rotating)
 function wireRotate(c: OrbitControls) { c.addEventListener('change', updateBackMix) }
-function listenForTakeover(el: HTMLElement) { el.addEventListener('pointerdown', takeCamera, true); el.addEventListener('wheel', takeCamera, { capture: true, passive: true }) }
-function dropTakeover(el: HTMLElement | null) { el?.removeEventListener('pointerdown', takeCamera, true); el?.removeEventListener('wheel', takeCamera, true) }
+// a press that travels is an orbit, not a click: the card under its release must not open
+let pressAt: { x: number; y: number } | null = null, pressMoved = false
+const pressDown = (e: PointerEvent) => { pressAt = { x: e.clientX, y: e.clientY }; pressMoved = false }
+const pressMove = (e: PointerEvent) => { if (pressAt && Math.hypot(e.clientX - pressAt.x, e.clientY - pressAt.y) > 5) pressMoved = true }
+function listenForTakeover(el: HTMLElement) { el.addEventListener('pointerdown', takeCamera, true); el.addEventListener('wheel', takeCamera, { capture: true, passive: true }); el.addEventListener('pointerdown', pressDown, true); el.addEventListener('pointermove', pressMove, true) }
+function dropTakeover(el: HTMLElement | null) { el?.removeEventListener('pointerdown', takeCamera, true); el?.removeEventListener('wheel', takeCamera, true); el?.removeEventListener('pointerdown', pressDown, true); el?.removeEventListener('pointermove', pressMove, true) }
 async function spin(fromTour = false): Promise<void> {
   if (!stage || rotating.value) return
   if (!fromTour) stopTour()
@@ -362,7 +376,8 @@ function build(keepPose: StageCameraPose | null) {
     caption: 'tilt of the book', note: 'a gauge, in the same scene',
     items: [{ label: 'BTC', side: 'right', value: '+2.1%', tone: 'up' }, { label: 'ETH', side: 'right', value: '+0.8%', tone: 'up' }, { label: 'XRP', side: 'left', value: '−1.4%', tone: 'down' }] })
   add('tilt', gaugeRef)
-  add('wall', candleWallContent({ width: LAYOUT.wall.w, height: LAYOUT.wall.h, cells: wallCells(9), theme }))
+  const cells = wallCells(9)
+  add('wall', candleWallContent({ width: LAYOUT.wall.w, height: LAYOUT.wall.h, cells, theme, onCellClick: (id) => openWallCard(cells.find((c) => c.id === id)) }))
   add('log', logContent({ width: LAYOUT.log.w, height: LAYOUT.log.h, entries: logEntries, theme, formatTs: hhmm }))
 
   // the floor grid, just below the lowest panel
