@@ -26,6 +26,11 @@ type Theme = 'none' | 'phosphor' | 'amber' | 'paper'
 // the 3D Workspace (the front door) is a DAY scene to start with: its look follows this drop-down like every other tab's
 const theme    = ref<Theme>(activeTab.value === 'stage3d' ? 'paper' : 'none')
 const isDark   = computed(() => theme.value !== 'paper')
+// the drop-down always shows the theme in force: a browser restoring a form control's old value (reload, back/forward) must not leave it saying "Default (dark)" over a paper scene
+const themeSelect = ref<HTMLSelectElement | null>(null)
+const syncThemeSelect = () => { if (themeSelect.value && themeSelect.value.value !== theme.value) themeSelect.value.value = theme.value }
+onMounted(() => { syncThemeSelect(); window.addEventListener('pageshow', syncThemeSelect) })
+onUnmounted(() => window.removeEventListener('pageshow', syncThemeSelect))
 
 // ── Mock data ─────────────────────────────────────────────────────────────────
 const STRATEGIES = [
@@ -747,7 +752,7 @@ seedLogEntries()
 
       <!-- Theme -->
       <label>Theme</label>
-      <select v-model="theme">
+      <select ref="themeSelect" v-model="theme" autocomplete="off">
         <option value="none">Default (dark)</option>
         <option value="phosphor">Phosphor Green</option>
         <option value="amber">Amber</option>
