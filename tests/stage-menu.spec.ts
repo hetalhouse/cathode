@@ -32,8 +32,16 @@ test.describe('the Display menu, in the scene', () => {
     expect(await menuOn(page)).toBe('trades');
     expect(await page.evaluate(() => (window as any).__cmReached), 'the panel took the right-click').toBe(0);
     await rightClick(page, 8, 300);
-    expect(await menuOn(page), 'empty space closes it…').toBeNull();
+    // empty space now opens the SCENE menu (all panels) — consumed, not passed on — …
+    expect(await menuOn(page), 'a panel menu is not open on empty space').toBeNull();
+    expect(await page.evaluate(() => (window as any).__stage3d.stage.menu.all), '…the scene menu is').toBe(true);
+    expect(await page.evaluate(() => (window as any).__cmReached), '…and the page does not see that right-click').toBe(0);
+    // …unless the host opts out (scene: false): then empty space closes any menu and the right-click goes on to the page
+    await page.evaluate(() => { (window as any).__stage3d.stage.o.displayMenu = { scene: false }; });
+    await rightClick(page, 8, 300);
+    expect(await page.evaluate(() => (window as any).__stage3d.stage.menu.isOpen), 'scene: false closes it').toBe(false);
     expect(await page.evaluate(() => (window as any).__cmReached), '…and the right-click goes on to the page').toBe(1);
+    await page.evaluate(() => { (window as any).__stage3d.stage.o.displayMenu = true; });
     await rightClick(page, c.x, c.y);
     // it is drawn: the quad's texture has the labels' pixels
     const lit = await page.evaluate(() => {
