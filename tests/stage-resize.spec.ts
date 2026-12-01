@@ -97,7 +97,7 @@ test.describe('panel resize', () => {
     const h2 = await handle(page, 'trades');
     await drag(page, h2, 900, 700);
     const big = await size(page, 'trades');
-    expect(big.w).toBeLessThanOrEqual(1600); expect(big.h).toBeLessThanOrEqual(1000);
+    expect(big.w).toBeLessThanOrEqual(4000); expect(big.h).toBeLessThanOrEqual(2600);
     expect(big.w, 'it did grow').toBeGreaterThan(640);
   });
 
@@ -144,5 +144,111 @@ test.describe('panel resize', () => {
       return { grip: s.panels.get('trades').grip.visible, handle: s.pick(h.x, h.y)?.handle ?? false };
     });
     expect(hit, 'collapsed: no grip, no handle').toEqual({ grip: false, handle: false });
+  });
+
+  // ── every edge and corner, like a desktop window ───────────────────────────────────────────────────────────────
+  /** the body's four edges as WORLD points (the middle of each side — the panel may be turned, so compare distances, not one axis) */
+  const rect = (page: Page, id: string) => page.evaluate(([i]) => { const st = (window as any).__stage3d.stage, p = st.panels.get(i), ppu = st.pxPerUnit, g = p.group;
+    const T = g.position.constructor as any, q = g.quaternion, W = p.content.width, H = p.content.height;
+    const pt = (x: number, y: number) => { const v = new T(x / ppu, y / ppu, 0).applyQuaternion(q).add(g.position); return [v.x, v.y, v.z] as number[]; };
+    return { l: pt(-W / 2, 0), r: pt(W / 2, 0), t: pt(0, H / 2), b: pt(0, -H / 2), tr: pt(W / 2, H / 2), w: W as number, h: H as number }; }, [id]);
+  const dist = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  /** a client point inside the named edge zone of a panel (found by scanning, so it does not depend on the camera) */
+  const edgePoint = (page: Page, id: string, edge: string) => page.evaluate(([i, e]) => {
+    const st = (window as any).__stage3d.stage, p = st.panels.get(i), W = p.content.width, H = p.content.height;
+    const at = (cx: number, cy: number) => st.clientPointForContent(i, cx, cy);
+    const cands: { x: number; y: number }[] = [];
+    const add = (pt: any, dx = 0, dy = 0) => { if (pt) cands.push({ x: pt.x + dx, y: pt.y + dy }); };
+    const bar = st.clientPointForBar(i);
+    for (let d = 0; d <= 40; d++) {
+      if (e === 'w') add(at(1, H / 2), -d * 0.25); if (e === 'e') add(at(W - 1, H / 2), d * 0.25);
+      if (e === 's') add(at(W / 2, H - 1), 0, d * 0.25);
+      if (e === 'n') add(bar, -60, -d * 0.5);
+      if (e === 'sw') add(at(1, H - 1), -d * 0.2, d * 0.2); if (e === 'se') add(at(W - 1, H - 1), d * 0.2, d * 0.2);
+      if (e === 'nw') add(at(1, 1), -d * 0.2, -d * 0.2 - 20);
+    }
+    return cands.find((c) => st.pick(c.x, c.y)?.edge === e) ?? null;
+  }, [id, edge]);
+  const edgeAt = (page: Page, x: number, y: number) => page.evaluate(([X, Y]) => (window as any).__stage3d.stage.pick(X, Y)?.edge ?? null, [x, y]);
+
+  test('every side and corner of a resizable panel is an edge (the title bar included); the middle is not; the cursor says which', async ({ page }) => {
+    await open(page);
+    for (const e of ['n', 's', 'e', 'w', 'sw', 'se']) {
+      const pt = await edgePoint(page, 'trades', e);
+      expect(pt, e + ' zone exists').not.toBeNull();
+      await page.mouse.move(pt!.x, pt!.y); await page.waitForTimeout(100);
+      const cur = await page.evaluate(() => (window as any).__stage3d.stage.canvas.style.cursor as string);
+      expect(cur, e + ' cursor').toBe({ n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize', sw: 'nesw-resize', se: 'nwse-resize' }[e as 'n']);
+    }
+    const mid = await page.evaluate(() => (window as any).__stage3d.stage.clientPointForContent('trades', 320, 200));
+    expect(await edgeAt(page, mid.x, mid.y), 'the middle is no edge').toBeNull();
+    // not resizable → no edges
+    const plain = await page.evaluate(async () => { const m = await import('/src/panelContent.ts'); const s = (window as any).__stage3d.stage;
+      s.addPanel({ id: 'plain2', title: 'Plain', content: m.gaugeContent({ width: 300, height: 200, value: 0.2 }), position: [0, -1.1, 0] });
+      await new Promise((r) => setTimeout(r, 300)); const c = s.clientPointForContent('plain2', 1, 100); return c ? (s.pick(c.x, c.y)?.edge ?? null) : 'nopoint'; });
+    expect(plain).toBeNull();
+  });
+
+  test('dragging an EDGE resizes from that side and the OPPOSITE edge stays put — east, west, south, north, and a corner', async ({ page }) => {
+    const watch = collectConsoleErrors(page);
+    await open(page);
+    const EPS = 0.002;
+    // east: grows to the right, left edge fixed
+    let r0 = await rect(page, 'trades'); let pt = (await edgePoint(page, 'trades', 'e'))!;
+    await drag(page, pt, 70, 0);
+    let r1 = await rect(page, 'trades');
+    expect(r1.w, 'e: wider').toBeGreaterThan(r0.w + 20); expect(r1.h).toBe(r0.h); expect(dist(r1.l, r0.l), 'e: the left edge stays').toBeLessThan(EPS);
+    // west: grows to the left, RIGHT edge fixed
+    r0 = await rect(page, 'trades'); pt = (await edgePoint(page, 'trades', 'w'))!;
+    await drag(page, pt, -60, 0);
+    r1 = await rect(page, 'trades');
+    expect(r1.w, 'w: wider').toBeGreaterThan(r0.w + 20); expect(dist(r1.r, r0.r), 'w: the right edge stays').toBeLessThan(EPS); expect(dist(r1.l, r0.l), 'and the left edge moved out').toBeGreaterThan(0.02);
+    // south: grows down, TOP fixed
+    r0 = await rect(page, 'trades'); pt = (await edgePoint(page, 'trades', 's'))!;
+    await drag(page, pt, 0, 50);
+    r1 = await rect(page, 'trades');
+    expect(r1.h, 's: taller').toBeGreaterThan(r0.h + 15); expect(r1.w).toBe(r0.w); expect(dist(r1.t, r0.t), 's: the top stays').toBeLessThan(EPS);
+    // north (from the title bar's top edge): grows up, BOTTOM fixed
+    r0 = await rect(page, 'trades'); pt = (await edgePoint(page, 'trades', 'n'))!;
+    await drag(page, pt, 0, 40);     // down = shorter (the bottom stays; the top comes down)
+    r1 = await rect(page, 'trades');
+    expect(r1.h, 'n: shorter').toBeLessThan(r0.h - 10); expect(dist(r1.b, r0.b), 'n: the bottom edge stays').toBeLessThan(EPS); expect(dist(r1.t, r0.t), 'and the top came down').toBeGreaterThan(0.02);
+    // the bottom-left corner: both at once, the top-right corner fixed
+    r0 = await rect(page, 'trades'); pt = (await edgePoint(page, 'trades', 'sw'))!;
+    await drag(page, pt, -40, 30);
+    r1 = await rect(page, 'trades');
+    expect(r1.w).toBeGreaterThan(r0.w + 10); expect(r1.h).toBeGreaterThan(r0.h + 8);
+    expect(dist(r1.tr, r0.tr), 'sw: the top-right corner stays').toBeLessThan(EPS);
+    expect(watch.entries, JSON.stringify(watch.entries)).toEqual([]);
+  });
+
+  test('a west drag clamps at the minimum width and the right edge STILL does not move; the callback reports the new size + centre once', async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => { const st = (window as any).__stage3d.stage; (window as any).__resized = []; const o = (st as any).o; const prev = o.onPanelResized; o.onPanelResized = (...a: any[]) => { (window as any).__resized.push(a); prev?.(...a); }; });
+    const r0 = await rect(page, 'trades'); const pt = (await edgePoint(page, 'trades', 'w'))!;
+    await drag(page, pt, 4000, 0);      // far to the right: shrink to the minimum
+    const r1 = await rect(page, 'trades');
+    const min = await page.evaluate(() => (window as any).__stage3d.stage.panels.get('trades').minSize.w as number);
+    expect(r1.w, 'clamped at the minimum').toBe(min); expect(dist(r1.r, r0.r), 'the right edge never moved').toBeLessThan(0.002);
+    const calls = await page.evaluate(() => (window as any).__resized as any[]);
+    expect(calls.length, 'reported once, on release').toBe(1); expect(calls[0][0]).toBe('trades'); expect(calls[0][1].w).toBe(min);
+  });
+
+  test('zoomed OUT, a panel still grows far past what it could close up (the old 1600px ceiling is gone) — and its backing texture stays within the cap', async ({ page }) => {
+    await open(page);
+    // zoom way out: the panel is a small patch of the screen
+    await page.evaluate(() => { const st = (window as any).__stage3d.stage; const p = st.getCameraPose(); st.setCameraPose({ position: [p.position[0], p.position[1], p.position[2] * 3.2], target: p.target }); });
+    await page.waitForTimeout(500);
+    const pt = (await edgePoint(page, 'trades', 'e'))!;
+    expect(pt).not.toBeNull();
+    await drag(page, pt, 420, 0);
+    const a = await size(page, 'trades');
+    expect(a.w, 'past the old 1600px stop').toBeGreaterThan(1700);
+    const pt2 = (await edgePoint(page, 'trades', 'e'))!;
+    await drag(page, pt2, 900, 0);
+    const b = await size(page, 'trades');
+    expect(b.w, 'and it keeps going').toBeGreaterThan(a.w);
+    expect(b.w, 'up to the new ceiling').toBeLessThanOrEqual(4000);
+    expect(Math.max(b.cw, b.ch), 'the backing store is capped (a softer texture, not GPU memory)').toBeLessThanOrEqual(4100);
   });
 });
