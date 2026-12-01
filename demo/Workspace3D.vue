@@ -281,16 +281,22 @@ function openAbout(id: PanelId) {
 
 // ── the zoom controls
 /** the Overview pose: every panel in frame, sitting a little high in the view so the floor grid shows beneath the workspace */
-function homePose(): StageCameraPose | null {
+// a phone: the wall of five panels fitted to a portrait screen is a strip too small to read, so the start view is the chart panel itself (two fingers pan / pinch, Overview shows it all)
+const compactMQ = typeof matchMedia !== 'undefined' ? matchMedia('(max-width: 640px)') : null
+const compact = () => !!compactMQ?.matches
+/** every panel in frame (the Overview) */
+function wallPose(): StageCameraPose | null {
   const p = stage?.framePose(undefined, { margin: 0.12 })
   if (!p) return null
   const DROP = 0.17                                    // world units: the camera (and its look-at point) move DOWN, so the panels move UP the screen
   return { position: [p.position[0], p.position[1] - DROP, p.position[2]], target: [p.target[0], p.target[1] - DROP, p.target[2]] }
 }
 /** zoom the whole workspace OUT until every panel is in frame */
-function overview() { cancelSpin(false); const p = homePose(); if (p) void stage!.flyTo(p, 800) }
+/** the start view: the whole wall — on a phone, the chart panel */
+function homePose(): StageCameraPose | null { return compact() ? stage?.facingPose('candle', { margin: 0.04 }) ?? null : wallPose() }
+function overview() { cancelSpin(false); const p = wallPose(); if (p) void stage!.flyTo(p, 800) }
 /** back to the start: the overview, level and centred */
-function recenter() { cancelSpin(false); if (stage?.expandedId) void stage.unexpand(); else overview() }
+function recenter() { cancelSpin(false); if (stage?.expandedId) void stage.unexpand(); else { const p = homePose(); if (p) void stage!.flyTo(p, 800) } }
 /** zoom IN on one panel until it fills the view */
 async function zoomTo(id: PanelId, ms = 800) { const p = stage?.facingPose(id, { margin: 0.05 }); if (p) await stage!.flyTo(p, ms) }
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
@@ -344,7 +350,8 @@ onBeforeUnmount(() => { tourToken++; teardown(); delete (window as unknown as Re
       <button class="ws3d-btn" :class="{ on: touring }" title="Play a tour: zoom out, fly in on a panel and out again, a pop-up joining the wall, a sweep around it" @click="tour">{{ touring ? '■ Stop' : '▶ Tour' }}</button>
     </div>
     <div v-if="caption" class="ws3d-caption" role="status">{{ caption }}</div>
-    <div class="ws3d-hint">scroll to <b>zoom</b> · drag to <b>orbit</b> · <b>⟳</b> spins 360° round the wall · <b>□</b> expands a panel (and flies back) · <b>ⓘ</b> opens a pop-up beside it · double-click a title bar to face it · right-click a panel for its display menu · the look follows the Theme menu</div>
+    <div v-if="!caption" class="ws3d-hint ws3d-hint-touch">drag to <b>orbit</b> · pinch to <b>zoom</b> · two fingers to <b>pan</b> · <b>□</b> expands a panel · <b>ⓘ</b> help</div>
+    <div class="ws3d-hint ws3d-hint-desk">scroll to <b>zoom</b> · drag to <b>orbit</b> · <b>⟳</b> spins 360° round the wall · <b>□</b> expands a panel (and flies back) · <b>ⓘ</b> opens a pop-up beside it · double-click a title bar to face it · right-click a panel for its display menu · the look follows the Theme menu</div>
   </div>
 </template>
 
@@ -360,4 +367,14 @@ onBeforeUnmount(() => { tourToken++; teardown(); delete (window as unknown as Re
 .ws3d-btn:hover, .ws3d-btn.on { color: var(--btn-hover-ink); background: var(--ink); border-color: var(--ink); }
 .ws3d-caption { position: absolute; left: 50%; bottom: 46px; transform: translateX(-50%); font: 700 14px ui-monospace, monospace; padding: 8px 16px; border-radius: 6px; pointer-events: none; white-space: nowrap; background: var(--cap-bg); color: var(--cap-ink); }
 .ws3d-hint { position: absolute; left: 50%; transform: translateX(-50%); bottom: 8px; max-width: calc(100% - 24px); text-align: center; font: 11px ui-monospace, monospace; pointer-events: none; color: var(--hint); background: var(--btn-bg); padding: 3px 12px; border-radius: 12px; }
+/* ── a phone: a four-button grid with real touch targets (nothing squeezed), the touch hint, no title, a readable caption ───────────────────────────────── */
+.ws3d-hint-touch { display: none; }
+@media (max-width: 640px) {
+  .ws3d-bar { top: 8px; left: 8px; right: 8px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .ws3d-title { display: none; }
+  .ws3d-btn { min-height: 42px; padding: 0 2px; font-size: 12px; white-space: nowrap; touch-action: manipulation; }
+  .ws3d-hint-desk { display: none; }
+  .ws3d-hint-touch { display: block; bottom: 10px; font-size: 11px; line-height: 1.5; padding: 5px 12px; }
+  .ws3d-caption { white-space: normal; text-align: center; width: calc(100% - 32px); bottom: 62px; font-size: 13px; }
+}
 </style>
