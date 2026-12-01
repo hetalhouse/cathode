@@ -263,4 +263,22 @@ test.describe('demo: the 3D Workspace tab', () => {
     const after = await page.evaluate(() => [...(window as any).__ws3d.stage.getCameraPose().position] as number[]);
     after.forEach((v, k) => expect(Math.abs(v - before[k]), 'flew back').toBeLessThan(0.03));
   });
+
+  test('every panel has a thin FRAME round its body and title bar — in the theme\'s rule colour, its accent when focused, also on a pop-up', async ({ page }) => {
+    await open(page);
+    await settle(page);
+    const frames = () => page.evaluate(() => { const st = (window as any).__ws3d.stage; return [...st.panels.entries()].map(([id, p]: [string, any]) => { const l = p.group.children.find((c: any) => c.isLineLoop); return { id, has: !!l, hex: l ? '#' + l.material.color.getHexString() : '', w: l ? l.scale.x : 0, h: l ? l.scale.y : 0, pw: p.content.width / st.pxPerUnit }; }); });
+    const a = await frames();
+    expect(a.length).toBe(5);
+    for (const f of a) { expect(f.has, f.id + ' has a frame').toBe(true); expect(f.w, 'as wide as the panel').toBeCloseTo(f.pw, 3); expect(f.h, 'body + bar').toBeGreaterThan(0); }
+    expect(new Set(a.map((f) => f.hex)).size, 'one rule colour at rest').toBe(1);
+    expect(a[0].hex, 'the Paper rule colour').toBe('#b9c7da');
+    await page.evaluate(() => (window as any).__ws3d.stage.setFocus('candle')); await page.waitForTimeout(250);
+    const b = await frames();
+    expect(b.find((f) => f.id === 'candle')!.hex, 'the focused panel\'s frame takes the accent').toBe('#2f6fd0');
+    expect(b.filter((f) => f.id !== 'candle').every((f) => f.hex === '#b9c7da')).toBe(true);
+    await page.getByRole('button', { name: 'Tour' }).count();                              // (a pop-up joins through the same path)
+    await page.evaluate(() => (window as any).__ws3d.openAbout('wall')); await page.waitForTimeout(1200);
+    expect((await frames()).find((f) => f.id === 'about-wall')?.has, 'a pop-up is framed too').toBe(true);
+  });
 });

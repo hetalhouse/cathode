@@ -189,6 +189,7 @@ function build(keepPose: StageCameraPose | null) {
     controls: (camera, dom) => { const c = new OrbitControls(camera, dom); c.enableDamping = true; c.minDistance = 0.4; c.maxDistance = 16; c.zoomSpeed = 0.9; orbit = c; wireRotate(c); return c as unknown as StageControls },
     cameraPosition: [0, 0, 6],
     displayMenu: { colors: L.menu },
+    onFocus: (id) => paintFrames(id),
     barStyle: 'cockpit', barColors: L.bars,
     onPanelActivate: (id) => { const p = stage!.facingPose(id, { margin: 0.04 }); if (p) void stage!.flyTo(p, 650) },
     onPanelControl: (id, control) => {
@@ -199,6 +200,9 @@ function build(keepPose: StageCameraPose | null) {
       void stage!.toggleExpand(id)                                                                 // □: expand (fly in to fill the view) — or, when expanded, restore the view from before
     },
   })
+  // every panel (and every pop-up, which goes through addPanel) gets a thin frame, so glass has an edge
+  const addPanel0 = stage.addPanel.bind(stage)
+  stage.addPanel = (o) => frameOf(addPanel0(o))
   const panelLook = { curvature: L.panel.curvature, scanlines: L.panel.scanlines, vignette: false }
   const glow = L.panel.glow
   const ppu = stage.pxPerUnit
@@ -233,7 +237,28 @@ function build(keepPose: StageCameraPose | null) {
     setTilt: (v: number) => { if (tiltTimer) clearInterval(tiltTimer); tiltTimer = null; gaugeRef?.update({ value: v, stance: v >= 0 ? 'net long' : 'net short' }) } }   // (tests + tools/capture-workspace.mjs drive the scene through it)
 }
 
-function teardown() { if (tiltTimer) clearInterval(tiltTimer); tiltTimer = null; if (floor) { floor.geometry.dispose(); (floor.material as THREE.Material).dispose() } floor = null; spinToken++; rotating.value = false; orbit = null; dropTakeover(host.value); stage?.dispose(); stage = null; gaugeRef = null }
+/** a thin outline round a panel — body AND title bar — in the theme's rule colour (its accent when focused); glass alone has no silhouette */
+const frames = new Map<string, THREE.LineLoop>()
+const frameColor = (focused: boolean) => { const L = look(); return new THREE.Color(focused ? (L.bars.lineFocused ?? L.ui.ink) : (L.bars.line ?? L.ui.btnBorder)) }
+function frameOf<T extends { id: string; group: THREE.Object3D; content: { width: number; height: number }; bar: THREE.Mesh; minimized: boolean }>(panel: T): T {
+  const quad = new THREE.BufferGeometry()
+  quad.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], 3))
+  const line = new THREE.LineLoop(quad, new THREE.LineBasicMaterial({ color: frameColor(stage?.focusedId === panel.id), depthWrite: false, toneMapped: false }))
+  const fit = () => {   // re-fitted every draw, so a resize drag is followed live
+    const sx = panel.content.width / stage!.pxPerUnit, sy = panel.content.height / stage!.pxPerUnit
+    const bh = (panel.bar.geometry as THREE.PlaneGeometry).parameters.height
+    const h = panel.minimized ? bh : sy + bh, y = panel.minimized ? sy / 2 + bh / 2 : bh / 2
+    if (line.scale.x !== sx || line.scale.y !== h || line.position.y !== y) { line.scale.set(sx, h, 1); line.position.y = y; line.updateMatrixWorld(true) }
+  }
+  fit(); line.onBeforeRender = fit; line.frustumCulled = false; line.position.z = 0.002   // a hair in front of the plane
+  panel.group.add(line); frames.set(panel.id, line)
+  return panel
+}
+function paintFrames(focusedId: string | null) {
+  for (const [id, l] of frames) { if (!stage?.panels.has(id)) { l.geometry.dispose(); frames.delete(id); continue } ;(l.material as THREE.LineBasicMaterial).color.copy(frameColor(id === focusedId)) }
+  stage?.invalidate()
+}
+function teardown() { frames.clear(); if (tiltTimer) clearInterval(tiltTimer); tiltTimer = null; if (floor) { floor.geometry.dispose(); (floor.material as THREE.Material).dispose() } floor = null; spinToken++; rotating.value = false; orbit = null; dropTakeover(host.value); stage?.dispose(); stage = null; gaugeRef = null }
 
 // ⓘ on a panel: what it is — a POP-UP that joins the wall in a free spot beside it (never over another panel), then the camera zooms to it; □ on the pop-up flies back, ✕ closes it
 const INFO: Record<PanelId, string[]> = {
