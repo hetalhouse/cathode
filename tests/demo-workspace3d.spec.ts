@@ -263,4 +263,49 @@ test.describe('demo: the 3D Workspace tab', () => {
     const after = await page.evaluate(() => [...(window as any).__ws3d.stage.getCameraPose().position] as number[]);
     after.forEach((v, k) => expect(Math.abs(v - before[k]), 'flew back').toBeLessThan(0.03));
   });
+
+  test('every panel has a thin FRAME round its body and title bar — in the theme\'s rule colour, its accent when focused, also on a pop-up', async ({ page }) => {
+    await open(page);
+    await settle(page);
+    const frames = () => page.evaluate(() => { const st = (window as any).__ws3d.stage; return [...st.panels.entries()].map(([id, p]: [string, any]) => { const l = p.group.children.find((c: any) => c.isLineLoop); return { id, has: !!l, hex: l ? '#' + l.material.color.getHexString() : '', w: l ? l.scale.x : 0, h: l ? l.scale.y : 0, pw: p.content.width / st.pxPerUnit }; }); });
+    const a = await frames();
+    expect(a.length).toBe(5);
+    for (const f of a) { expect(f.has, f.id + ' has a frame').toBe(true); expect(f.w, 'as wide as the panel').toBeCloseTo(f.pw, 3); expect(f.h, 'body + bar').toBeGreaterThan(0); }
+    expect(new Set(a.map((f) => f.hex)).size, 'one rule colour at rest').toBe(1);
+    expect(a[0].hex, 'the Paper rule colour').toBe('#b9c7da');
+    await page.evaluate(() => (window as any).__ws3d.stage.setFocus('candle')); await page.waitForTimeout(250);
+    const b = await frames();
+    expect(b.find((f) => f.id === 'candle')!.hex, 'the focused panel\'s frame takes the accent').toBe('#2f6fd0');
+    expect(b.filter((f) => f.id !== 'candle').every((f) => f.hex === '#b9c7da')).toBe(true);
+    await page.getByRole('button', { name: 'Tour' }).count();                              // (a pop-up joins through the same path)
+    await page.evaluate(() => (window as any).__ws3d.openAbout('wall')); await page.waitForTimeout(1200);
+    expect((await frames()).find((f) => f.id === 'about-wall')?.has, 'a pop-up is framed too').toBe(true);
+  });
+
+  test.describe('on a phone (390px, touch)', () => {
+    test.use({ viewport: { width: 390, height: 664 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+    test('a compact layout: four full-size touch buttons in one row (nothing squeezed, nothing off-screen), no sideways scroll, the start view is the readable chart panel, the touch hint — and the buttons work by tap', async ({ page }) => {
+      await page.goto('/');
+      await page.waitForFunction(() => !!(window as any).__ws3d, null, { timeout: 15_000 });
+      await page.waitForTimeout(2200);
+      const m = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: innerWidth,
+        btns: [...document.querySelectorAll('.ws3d-btn')].map((b) => { const r = b.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, w: r.width, h: r.height, label: b.textContent!.trim() }; }),
+        title: getComputedStyle(document.querySelector('.ws3d-title')!).display, desk: getComputedStyle(document.querySelector('.ws3d-hint-desk')!).display, touch: document.querySelector('.ws3d-hint-touch') ? getComputedStyle(document.querySelector('.ws3d-hint-touch')!).display : 'none' }));
+      expect(m.sw, 'no sideways page scroll').toBeLessThanOrEqual(m.iw);
+      expect(m.btns.length).toBe(4);
+      for (const b of m.btns) { expect(b.h, b.label + ' is a real touch target').toBeGreaterThanOrEqual(40); expect(b.w, b.label).toBeGreaterThanOrEqual(70); expect(b.l).toBeGreaterThanOrEqual(0); expect(b.r, b.label + ' on screen').toBeLessThanOrEqual(m.iw); }
+      for (let i = 1; i < m.btns.length; i++) { expect(m.btns[i].t, 'one row').toBeCloseTo(m.btns[0].t, 0); expect(m.btns[i].l, 'no overlap').toBeGreaterThanOrEqual(m.btns[i - 1].r); }
+      expect(m.title, 'the title gives way to the buttons').toBe('none'); expect(m.desk, 'no mouse/keyboard hint').toBe('none'); expect(m.touch, 'the touch hint').toBe('block');
+      // the start view is the chart panel filling the width (not the whole wall as a strip)
+      const fill = await page.evaluate(() => { const st = (window as any).__ws3d.stage, p = st.panels.get('candle'); const c = p.group.position.clone(), e = c.clone(); e.x += p.content.width / st.pxPerUnit / 2; c.project(st.camera); e.project(st.camera); return e.x - c.x; });   // (half the panel's width, as a fraction of half the canvas: 1 = fills the width)
+      expect(fill, 'the chart spans most of the screen width').toBeGreaterThan(0.8);
+      // by tap: Overview frames every panel (the chart gets smaller), Recenter comes back
+      const half = () => page.evaluate(() => { const st = (window as any).__ws3d.stage, p = st.panels.get('candle'); const c = p.group.position.clone(), e = c.clone(); e.x += p.content.width / st.pxPerUnit / 2; c.project(st.camera); e.project(st.camera); return e.x - c.x; });
+      const h0 = await half();
+      await page.getByRole('button', { name: 'Overview' }).tap();
+      await expect.poll(half, { timeout: 8000, message: 'Overview zoomed out' }).toBeLessThan(h0 * 0.6);
+      await page.getByRole('button', { name: 'Recenter' }).tap();
+      await expect.poll(async () => Math.abs((await half()) - h0), { timeout: 8000, message: 'Recenter came back' }).toBeLessThan(0.05);
+    });
+  });
 });
