@@ -191,7 +191,7 @@ function build(keepPose: StageCameraPose | null) {
     displayMenu: { colors: L.menu },
     onFocus: (id) => paintFrames(id),
     barStyle: 'cockpit', barColors: L.bars,
-    onPanelActivate: (id) => { const p = stage!.facingPose(id, { margin: 0.04 }); if (p) void stage!.flyTo(p, 650) },
+    onPanelActivate: (id) => { void stage!.toggleExpand(id) },   // a double-click on a title bar expands the panel (and again restores it), like □
     onPanelControl: (id, control) => {
       const p = stage!.panels.get(id)!
       if (control === 'info') { openAbout(id as PanelId); return }                                  // ⓘ: a POP-UP joins the wall in free space, and the camera zooms to it
@@ -333,7 +333,18 @@ function stopTour() {
 }
 
 /** the Theme drop-down changed: rebuild the scene in the new look, keeping the camera where it is */
-watch(() => props.theme, () => { if (!stage) return; const pose = stage.getCameraPose(); stopTour(); teardown(); build(pose) })
+// a theme change rebuilds the stage (every panel's content is drawn in the new look) — and carries over what the user did: the camera, every panel's position + SIZE + collapsed state,
+// and an expanded panel (with the way back from it), so □ still restores the view you had
+watch(() => props.theme, () => {
+  if (!stage) return
+  const pose = stage.getCameraPose(), layout = stage.getLayout(), expansion = stage.expansion
+  stopTour(); teardown(); build(pose)
+  if (!stage) return
+  const have = (id: string) => stage!.panels.has(id)
+  stage.applyLayout(Object.fromEntries(Object.entries(layout).filter(([id]) => have(id))))
+  if (expansion && have(expansion.id)) stage.restoreExpansion(expansion.id, expansion.pose)
+  else if (expansion) stage.setCameraPose(expansion.pose)   // (a pop-up is not rebuilt: its expansion ends, back to the view from before it)
+})
 
 onMounted(() => { build(null) })
 onBeforeUnmount(() => { tourToken++; teardown(); delete (window as unknown as Record<string, unknown>).__ws3d })
@@ -351,7 +362,7 @@ onBeforeUnmount(() => { tourToken++; teardown(); delete (window as unknown as Re
     </div>
     <div v-if="caption" class="ws3d-caption" role="status">{{ caption }}</div>
     <div v-if="!caption" class="ws3d-hint ws3d-hint-touch">drag to <b>orbit</b> · pinch to <b>zoom</b> · two fingers to <b>pan</b> · <b>□</b> expands a panel · <b>ⓘ</b> help</div>
-    <div class="ws3d-hint ws3d-hint-desk">scroll to <b>zoom</b> · drag to <b>orbit</b> · <b>⟳</b> spins 360° round the wall · <b>□</b> expands a panel (and flies back) · <b>ⓘ</b> opens a pop-up beside it · double-click a title bar to face it · right-click a panel for its display menu · the look follows the Theme menu</div>
+    <div class="ws3d-hint ws3d-hint-desk">scroll to <b>zoom</b> · drag to <b>orbit</b> · <b>⟳</b> spins 360° round the wall · <b>□</b> expands a panel (and flies back) · <b>ⓘ</b> opens a pop-up beside it · double-click a title bar to expand it · right-click a panel (or empty space, for all of them) for the display menu · the look follows the Theme menu</div>
   </div>
 </template>
 

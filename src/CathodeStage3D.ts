@@ -86,7 +86,7 @@ export interface CathodeStage3DOptions {
    * A right-click on a panel opens a "Display" menu drawn IN the scene — Scan lines · Glow · Magnify (hover lens) · a Bend stepper — and Cmd+Shift +/- bends
    * the hovered panel. `true` or `{ colors }` (the menu's palette). The stage applies each change to the panel at once; `onPanelDisplay` lets the host persist it.
    */
-  displayMenu?: boolean | { colors?: Partial<MenuColors> }
+  displayMenu?: boolean | { colors?: Partial<MenuColors>; /** right-click on EMPTY scene opens the menu for ALL visible panels (default true; false lets that right-click through to the page) */ scene?: boolean }
   /** the title bars' palette (default: the green-on-black bar) and style; both can be changed live (setBarColors / setBarStyle) */
   barColors?: Partial<BarColors>
   barStyle?: BarStyle
@@ -799,6 +799,16 @@ export class CathodeStage3D {
   private expandedState: { id: string; pose: StageCameraPose } | null = null
   /** the panel that is currently expanded (the camera was flown in to fill the view with it), if any */
   get expandedId(): string | null { return this.expandedState?.id ?? null }
+  /** the expansion in full — the expanded panel AND the camera pose that □ flies back to — so a host that rebuilds the stage (a theme change) can carry it over; see restoreExpansion */
+  get expansion(): { id: string; pose: StageCameraPose } | null { return this.expandedState ? { id: this.expandedState.id, pose: { position: [...this.expandedState.pose.position], target: [...this.expandedState.pose.target] } as StageCameraPose } : null }
+  /** put a panel back into the EXPANDED state on a stage the host has just rebuilt: its maximize control shows "restore" and □ flies back to `pose`. The camera is not moved (the host has already put it where it was). */
+  restoreExpansion(id: string, pose: StageCameraPose) {
+    const p = this.panels.get(id)
+    if (!p) return
+    this.expandedState = { id, pose }
+    p.setMaximized(true)
+    this.invalidate()
+  }
 
   /**
    * EXPAND a panel: remember where the camera is, mark the panel expanded (its maximize control shows "restore") and fly in until it fills the view. Expanding another panel meanwhile
@@ -1291,7 +1301,7 @@ export class CathodeStage3D {
     if (!this.accepts(e)) { this.menu.close(); this.invalidate(); return }
     if (this.dragging || this.resizing) return
     const hit = this.pick(e.clientX, e.clientY)
-    if (!hit) { if (this.menu.isOpen) { this.menu.close(); this.invalidate() } return }
+    if (!hit) { this.openSceneMenu(e); return }
     e.preventDefault(); e.stopPropagation()
     this.setFocus(hit.panel.id)
     const bw = hit.panel.content.width, bh = hit.panel.content.height
@@ -1346,7 +1356,36 @@ export class CathodeStage3D {
     return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height }
   }
 
+  /** right-click on EMPTY scene: the Display menu for ALL visible panels (a switch is on when every panel has it; the bend shown is their average) */
+  private openSceneMenu(e: MouseEvent) {
+    const m = this.menu!
+    if (typeof this.o.displayMenu === 'object' && this.o.displayMenu.scene === false) { if (m.isOpen) { m.close(); this.invalidate() } return }   // (the host keeps the page's own context menu)
+    const panels = [...this.panels.values()].filter((p) => p.visible)
+    if (!panels.length) { if (m.isOpen) { m.close(); this.invalidate() } return }
+    this.setRay(e.clientX, e.clientY)
+    const z = panels.reduce((a, p) => a + p.group.position.z, 0) / panels.length            // the wall's depth
+    const at = new THREE.Vector3()
+    if (!this.ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), -z), at)) { if (m.isOpen) { m.close(); this.invalidate() } return }
+    e.preventDefault(); e.stopPropagation()
+    this.setFocus(null)
+    m.openAll(this.scene, at, this.allDisplay(), () => this.invalidate())
+    this.invalidate()
+  }
+  private allDisplay(): PanelDisplay {
+    const ps = [...this.panels.values()].filter((p) => p.visible)
+    return { scanlines: ps.every((p) => p.display.scanlines), glow: ps.every((p) => p.display.glow), magnify: ps.every((p) => p.display.magnify),
+      curvature: Math.round(ps.reduce((a, p) => a + p.display.curvature, 0) / Math.max(1, ps.length)) }
+  }
   private menuAct(row: MenuRow) {
+    if (this.menu?.all) {
+      const ps = [...this.panels.values()].filter((p) => p.visible), cur = this.allDisplay()
+      for (const p of ps) {
+        if (row === 'curve-' || row === 'curve+') this.stepBend(p, row === 'curve+' ? CURVE_STEP : -CURVE_STEP)
+        else this.applyDisplay(p, { [row]: !cur[row] } as Partial<PanelDisplay>)
+      }
+      this.menu.update(this.allDisplay())
+      return
+    }
     const p = this.menu?.panel
     if (!p) return
     const d = p.display

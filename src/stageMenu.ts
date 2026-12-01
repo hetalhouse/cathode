@@ -24,12 +24,17 @@ export const CURVE_MIN = -40, CURVE_MAX = 40, CURVE_STEP = 2
 
 const W = 188, HEAD_H = 26, ROW_H = 24, CURVE_H = 30, HINT_H = 24
 const H = HEAD_H + ROW_H * 3 + CURVE_H + HINT_H
-const FONT = '11px system-ui, -apple-system, sans-serif'
+// the menu wears the panels' own chrome: the title bar's mono type, a double rule, scan lines — not a web popup
+const MONO = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'
+const FONT = `11px ${MONO}`, SMALL = `9px ${MONO}`, BOLD_SMALL = `bold 9px ${MONO}`
+const SHADOW = 14                                  // px of soft shadow round the menu (its own plane, behind it)
 // the bend buttons: BTN x BTN boxes at the row's right edge, the value between them
 const BTN = 22, BTN_PAD = 10
 
 export class DisplayMenu3D {
   readonly mesh: THREE.Mesh
+  /** a soft drop shadow on its own plane just behind the menu: it floats ABOVE the panel (parallax when you orbit), not painted on it */
+  private shadow: THREE.Mesh
   panel: import('./CathodeStage3D').Panel3D | null = null
   private canvas = document.createElement('canvas')
   private texture: THREE.CanvasTexture
@@ -49,9 +54,20 @@ export class DisplayMenu3D {
     )
     this.mesh.renderOrder = 1_000_000          // above every panel, whoever was raised last
     this.mesh.visible = false
+    const sc = document.createElement('canvas'); sc.width = Math.round((W + SHADOW * 2) * d); sc.height = Math.round((H + SHADOW * 2) * d)
+    const sx = sc.getContext('2d')!; sx.scale(d, d)
+    sx.shadowColor = 'rgba(0,0,0,0.55)'; sx.shadowBlur = SHADOW * 0.8; sx.shadowOffsetY = SHADOW * 0.3; sx.fillStyle = '#000'; sx.fillRect(SHADOW, SHADOW, W, H)
+    const stex = new THREE.CanvasTexture(sc); stex.colorSpace = THREE.SRGBColorSpace
+    this.shadow = new THREE.Mesh(new THREE.PlaneGeometry((W + SHADOW * 2) / ppu, (H + SHADOW * 2) / ppu), new THREE.MeshBasicMaterial({ map: stex, transparent: true, depthTest: false, depthWrite: false, toneMapped: false }))
+    this.shadow.renderOrder = 999_999; this.shadow.position.z = -0.04
+    this.mesh.add(this.shadow)
   }
 
-  get isOpen() { return !!this.panel }
+  /** the menu is open on the SCENE (right-click on empty space), acting on every visible panel: the parent it hangs from, and how to ask the stage to redraw */
+  scene: THREE.Object3D | null = null
+  private redraw: (() => void) | null = null
+  get all() { return !!this.scene }
+  get isOpen() { return !!this.panel || !!this.scene }
   static readonly width = W
   static readonly height = H
 
@@ -65,17 +81,29 @@ export class DisplayMenu3D {
     this.hover = null
     const bw = panel.content.width, bh = panel.content.height
     const cx = Math.max(4, Math.min(x, bw - W - 4)), cy = Math.max(4, Math.min(y, bh - H - 4))
-    this.mesh.position.set((cx + W / 2 - bw / 2) / this.ppu, (bh / 2 - (cy + H / 2)) / this.ppu, 0.02)
+    this.mesh.position.set((cx + W / 2 - bw / 2) / this.ppu, (bh / 2 - (cy + H / 2)) / this.ppu, 0.06)   // (lifted well off the panel's plane)
     panel.group.add(this.mesh)
     this.mesh.visible = true
     this.draw()
   }
 
+  /** open on the SCENE at a world point (the menu's top-left corner), for every visible panel at once */
+  openAll(scene: THREE.Object3D, at: THREE.Vector3, display: PanelDisplay, redraw: () => void) {
+    this.close()
+    this.scene = scene; this.redraw = redraw
+    this.display = { ...display }
+    this.hover = null
+    this.mesh.position.set(at.x + W / 2 / this.ppu, at.y - H / 2 / this.ppu, at.z + 0.06)
+    scene.add(this.mesh)
+    this.mesh.visible = true
+    this.draw()
+  }
+
   close() {
-    if (!this.panel) return
-    this.panel.group.remove(this.mesh)
+    if (this.panel) this.panel.group.remove(this.mesh)
+    if (this.scene) this.scene.remove(this.mesh)
     this.mesh.visible = false
-    this.panel = null
+    this.panel = null; this.scene = null; this.redraw = null
     this.hover = null
   }
 
@@ -113,35 +141,35 @@ export class DisplayMenu3D {
     ctx.setTransform(d, 0, 0, d, 0, 0)
     ctx.clearRect(0, 0, W, H)
     ctx.fillStyle = c.bg; ctx.fillRect(0, 0, W, H)
-    ctx.strokeStyle = c.border; ctx.lineWidth = 1; ctx.strokeRect(0.5, 0.5, W - 1, H - 1)
     ctx.textBaseline = 'middle'
 
     // header: DISPLAY ........ curve: N
-    ctx.fillStyle = c.muted; ctx.font = 'bold 9px system-ui, -apple-system, sans-serif'
-    ;(ctx as unknown as { letterSpacing: string }).letterSpacing = '1px'
-    ctx.textAlign = 'left'; ctx.fillText('DISPLAY', 10, HEAD_H / 2)
+    ctx.fillStyle = c.accent; ctx.globalAlpha = 0.12; ctx.fillRect(1, 1, W - 2, HEAD_H - 2); ctx.globalAlpha = 1   // a title-bar band
+    ctx.fillStyle = c.accent; ctx.font = BOLD_SMALL
+    ;(ctx as unknown as { letterSpacing: string }).letterSpacing = '2px'
+    ctx.textAlign = 'left'; ctx.fillText(this.scene ? '● ALL PANELS' : '● DISPLAY', 10, HEAD_H / 2)
     ;(ctx as unknown as { letterSpacing: string }).letterSpacing = '0px'
-    ctx.font = '9px system-ui, -apple-system, sans-serif'; ctx.textAlign = 'right'
-    ctx.fillText(`curve: ${this.display.curvature}`, W - 10, HEAD_H / 2)
+    ctx.fillStyle = c.muted; ctx.font = SMALL; ctx.textAlign = 'right'
+    ctx.fillText(`CURVE ${this.display.curvature}`, W - 10, HEAD_H / 2)
     ctx.strokeStyle = c.divider; ctx.beginPath(); ctx.moveTo(0, HEAD_H - 0.5); ctx.lineTo(W, HEAD_H - 0.5); ctx.stroke()
 
     // the three switches: a box, a check when on, a label
     const rows: [MenuRow, string, boolean][] = [
-      ['scanlines', 'Scan lines', this.display.scanlines], ['glow', 'Glow', this.display.glow], ['magnify', 'Magnify (hover lens)', this.display.magnify],
+      ['scanlines', 'SCAN LINES', this.display.scanlines], ['glow', 'GLOW', this.display.glow], ['magnify', 'MAGNIFY (LENS)', this.display.magnify],
     ]
     rows.forEach(([row, label, on], i) => {
       const y = HEAD_H + i * ROW_H
       if (this.hover === row) { ctx.fillStyle = c.hover; ctx.fillRect(1, y, W - 2, ROW_H) }
       const bx = 10, by = y + (ROW_H - 12) / 2
-      ctx.strokeStyle = on ? c.accent : c.muted; ctx.lineWidth = 1.2; ctx.strokeRect(bx + 0.5, by + 0.5, 11, 11)
-      if (on) { ctx.lineWidth = 1.8; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(bx + 3, by + 6.5); ctx.lineTo(bx + 5.5, by + 9); ctx.lineTo(bx + 9.5, by + 3.5); ctx.stroke() }
+      ctx.strokeStyle = on ? c.accent : c.muted; ctx.lineWidth = 1; ctx.strokeRect(bx + 0.5, by + 0.5, 11, 11)   // a hard square, like the title-bar buttons
+      if (on) { ctx.fillStyle = c.accent; ctx.fillRect(bx + 2.5, by + 2.5, 7, 7) }
       ctx.fillStyle = c.text; ctx.font = FONT; ctx.textAlign = 'left'; ctx.fillText(label, 30, y + ROW_H / 2)
     })
 
     // the bend stepper:  Bend ..... [-]  -12  [+]
     const yc = HEAD_H + ROW_H * 3
     ctx.strokeStyle = c.divider; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, yc + 0.5); ctx.lineTo(W, yc + 0.5); ctx.stroke()
-    ctx.fillStyle = c.text; ctx.font = FONT; ctx.textAlign = 'left'; ctx.fillText('Bend', 10, yc + CURVE_H / 2)
+    ctx.fillStyle = c.text; ctx.font = FONT; ctx.textAlign = 'left'; ctx.fillText('BEND', 10, yc + CURVE_H / 2)
     const btn = (row: 'curve-' | 'curve+', x: number, plus: boolean) => {
       const by = yc + (CURVE_H - BTN) / 2
       if (this.hover === row) { ctx.fillStyle = c.hover; ctx.fillRect(x, by, BTN, BTN) }
@@ -157,15 +185,23 @@ export class DisplayMenu3D {
 
     // hint
     ctx.strokeStyle = c.divider; ctx.beginPath(); ctx.moveTo(0, yc + CURVE_H + 0.5); ctx.lineTo(W, yc + CURVE_H + 0.5); ctx.stroke()
-    ctx.fillStyle = c.muted; ctx.font = '9px system-ui, -apple-system, sans-serif'; ctx.textAlign = 'left'
-    ctx.fillText('Cmd+Shift +/−  bends the hovered panel', 10, yc + CURVE_H + HINT_H / 2)
+    ctx.fillStyle = c.muted; ctx.font = SMALL; ctx.textAlign = 'left'
+    ctx.fillText('CMD+SHIFT +/−  BENDS THE PANEL', 10, yc + CURVE_H + HINT_H / 2)
+
+    // the CRT look: scan lines over the whole menu, and a double rule (an outer line, an inner one in the accent)
+    ctx.fillStyle = '#000'; ctx.globalAlpha = 0.09
+    for (let y = 1; y < H; y += 3) ctx.fillRect(0, y, W, 1)
+    ctx.globalAlpha = 1
+    ctx.strokeStyle = c.border; ctx.lineWidth = 1; ctx.strokeRect(0.5, 0.5, W - 1, H - 1)
+    ctx.strokeStyle = c.accent; ctx.globalAlpha = 0.35; ctx.strokeRect(2.5, 2.5, W - 5, H - 5); ctx.globalAlpha = 1
 
     this.texture.needsUpdate = true
-    this.panel?.invalidate()
+    this.panel?.invalidate(); this.redraw?.()
   }
 
   dispose() {
     this.close()
     this.mesh.geometry.dispose(); (this.mesh.material as THREE.MeshBasicMaterial).dispose(); this.texture.dispose()
+    this.shadow.geometry.dispose(); const sm = this.shadow.material as THREE.MeshBasicMaterial; sm.map?.dispose(); sm.dispose()
   }
 }

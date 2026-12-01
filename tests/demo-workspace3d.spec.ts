@@ -63,7 +63,7 @@ test.describe('demo: the 3D Workspace tab', () => {
     expect(Math.abs((await dist(page)) - home) / home, 'back at the start distance').toBeLessThan(0.02);
   });
 
-  test('□ expands a panel (the camera flies in until it fills the view) and restores (flies back out); double-click a title bar faces it', async ({ page }) => {
+  test('□ expands a panel (the camera flies in until it fills the view) and restores (flies back out); a double-click on a title bar does the same', async ({ page }) => {
     await open(page);
     await settle(page);
     const home = await dist(page);
@@ -79,6 +79,52 @@ test.describe('demo: the 3D Workspace tab', () => {
     await page.waitForTimeout(1000); await settle(page);
     expect(Math.abs((await dist(page)) - home) / home, 'restored: back where the camera was').toBeLessThan(0.03);
     expect(await page.evaluate(() => (window as any).__ws3d.stage.panels.get('candle').maximized)).toBe(false);
+    // a double-click on the title bar expands (and a second one restores)
+    const bar = await page.evaluate(() => { const b = (window as any).__ws3d.stage.clientPointForBar('candle'); return { x: b.x - 120, y: b.y }; });
+    await page.mouse.dblclick(bar.x, bar.y);
+    await page.waitForTimeout(1000); await settle(page);
+    expect(await page.evaluate(() => (window as any).__ws3d.stage.expandedId), 'double-click expanded it').toBe('candle');
+    expect(await dist(page)).toBeLessThan(home * 0.6);
+    const bar2 = await page.evaluate(() => { const b = (window as any).__ws3d.stage.clientPointForBar('candle'); return { x: b.x - 120, y: b.y }; });
+    await page.mouse.dblclick(bar2.x, bar2.y);
+    await page.waitForTimeout(1000); await settle(page);
+    expect(await page.evaluate(() => (window as any).__ws3d.stage.expandedId), 'a second one restored it').toBeNull();
+    expect(Math.abs((await dist(page)) - home) / home).toBeLessThan(0.03);
+  });
+
+  test('a THEME change keeps what you did: every panel\'s size + place, the camera, and an expanded panel with its way back — □ still restores the view you had', async ({ page }) => {
+    test.setTimeout(90_000);
+    await open(page);
+    await settle(page);
+    const snap = () => page.evaluate(() => { const st = (window as any).__ws3d.stage; const l = st.getLayout(); const p = st.getCameraPose(); return { sizes: Object.fromEntries(Object.entries(l).map(([k, v]: [string, any]) => [k, v.size ? [v.size.w, v.size.h] : null])), pos: Object.fromEntries(Object.entries(l).map(([k, v]: [string, any]) => [k, [v.x, v.y]])), cam: [...p.position] as number[], expanded: st.expandedId as string | null, back: st.expansion ? [...st.expansion.pose.position] as number[] : null }; });
+    // resize a panel (its bottom-right grip), expand ANOTHER one
+    const w0 = (await snap()).sizes.trades![0];
+    const g = await page.evaluate(() => (window as any).__ws3d.stage.clientPointForHandle('trades'));
+    await page.mouse.move(g.x, g.y); await page.mouse.down(); await page.mouse.move(g.x + 60, g.y + 40, { steps: 8 }); await page.mouse.up();
+    await page.waitForTimeout(300);
+    const home = await page.evaluate(() => [...(window as any).__ws3d.stage.getCameraPose().position] as number[]);
+    const c = await page.evaluate(() => (window as any).__ws3d.stage.clientPointForControl('candle', 'maximize'));
+    await page.mouse.click(c.x, c.y);
+    await page.waitForTimeout(1000); await settle(page);
+    const a = await snap();
+    expect(a.sizes.trades![0], 'the resize took').not.toBe(w0); expect(a.expanded).toBe('candle');
+    // change the theme
+    await page.locator('.demo-bar select').first().selectOption('amber');
+    await page.waitForTimeout(1500); await settle(page);
+    const b = await snap();
+    expect(b.sizes, 'every size kept').toEqual(a.sizes);
+    for (const k of Object.keys(a.pos)) { expect(Math.abs(b.pos[k][0] - a.pos[k][0]), k + ' x').toBeLessThan(0.01); expect(Math.abs(b.pos[k][1] - a.pos[k][1]), k + ' y').toBeLessThan(0.01); }
+    expect(b.expanded, 'still expanded').toBe('candle');
+    b.cam.forEach((v, i) => expect(Math.abs(v - a.cam[i]), 'the camera stayed').toBeLessThan(0.02));
+    b.back!.forEach((v, i) => expect(Math.abs(v - a.back![i]), 'and so did the way back').toBeLessThan(0.02));
+    expect(await page.evaluate(() => (window as any).__ws3d.stage.panels.get('candle').maximized), 'the control says restore').toBe(true);
+    // □ restores the view you had before the expand
+    const c2 = await page.evaluate(() => (window as any).__ws3d.stage.clientPointForControl('candle', 'maximize'));
+    await page.mouse.click(c2.x, c2.y);
+    await page.waitForTimeout(1000); await settle(page);
+    const d = await snap();
+    expect(d.expanded).toBeNull();
+    d.cam.forEach((v, i) => expect(Math.abs(v - home[i]), '□ flew back to the view from before the expand').toBeLessThan(0.03));
   });
 
   test('▶ Tour demonstrates the whole vocabulary by itself — zoom out, FLY IN on a panel and FLY OUT again, a pop-up joining the wall (and the camera flying back), a full 360° spin round the wall — and ends where it began', async ({ page }) => {
@@ -307,5 +353,42 @@ test.describe('demo: the 3D Workspace tab', () => {
       await page.getByRole('button', { name: 'Recenter' }).tap();
       await expect.poll(async () => Math.abs((await half()) - h0), { timeout: 8000, message: 'Recenter came back' }).toBeLessThan(0.05);
     });
+  });
+
+  test('a right-click on EMPTY scene opens the Display menu for ALL visible panels — a switch and the bend apply to every one; a right-click on a panel still opens that panel\'s own', async ({ page }) => {
+    test.setTimeout(90_000);
+    await open(page);
+    await settle(page);
+    const state = () => page.evaluate(() => { const st = (window as any).__ws3d.stage; const ps = [...st.panels.values()] as any[]; return { glow: ps.map((p) => p.display.glow as boolean), mag: ps.map((p) => p.display.magnify as boolean), curve: ps.map((p) => p.display.curvature as number), all: !!st.menu?.all, open: !!st.menu?.isOpen }; });
+    // an empty spot of the scene (below the wall)
+    const empty = { x: 700, y: 760 };
+    expect(await page.evaluate(([x, y]) => (window as any).__ws3d.stage.pick(x, y), [empty.x, empty.y])).toBeNull();
+    const s0 = await state();
+    await page.mouse.click(empty.x, empty.y, { button: 'right' }); await page.waitForTimeout(500);
+    const open1 = await state();
+    expect(open1.open && open1.all, 'the scene menu is open, for all panels').toBe(true);
+    // the Glow switch → every panel glows
+    const glow = await page.evaluate(() => (window as any).__ws3d.stage.clientPointForMenuRow('glow'));
+    await page.mouse.click(glow.x, glow.y); await page.waitForTimeout(300);
+    const s1 = await state();
+    expect(s1.glow.every(Boolean), 'every panel now glows').toBe(true);
+    expect(s0.glow.every(Boolean), 'they did not before').toBe(false);
+    // Magnify too; and the bend + steps every panel
+    const mag = await page.evaluate(() => (window as any).__ws3d.stage.clientPointForMenuRow('magnify'));
+    await page.mouse.click(mag.x, mag.y); await page.waitForTimeout(250);
+    expect((await state()).mag.every(Boolean), 'every panel magnifies').toBe(true);
+    const plus = await page.evaluate(() => (window as any).__ws3d.stage.clientPointForMenuRow('curve+'));
+    await page.mouse.click(plus.x, plus.y); await page.waitForTimeout(250);
+    const s2 = await state();
+    s2.curve.forEach((c, i) => expect(c, 'each panel bent by one step').toBe(s0.curve[i] + 2));
+    // the menu stays open and shows the combined state; a press elsewhere (Escape) closes it
+    expect((await state()).open).toBe(true);
+    await page.keyboard.press('Escape'); await page.waitForTimeout(200);
+    expect((await state()).open).toBe(false);
+    // a right-click on a PANEL opens that panel's own menu (not the scene one)
+    const pt = await page.evaluate(() => (window as any).__ws3d.stage.clientPointForContent('candle', 300, 120));
+    await page.mouse.click(pt.x, pt.y, { button: 'right' }); await page.waitForTimeout(400);
+    const own = await state();
+    expect(own.open && !own.all, 'a panel opens its own menu').toBe(true);
   });
 });
