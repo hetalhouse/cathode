@@ -23,13 +23,11 @@
 
 ## 3D workspace — zoom in, zoom out
 
-Every widget can hang as a panel in **one three.js scene**, and the camera becomes the interface: scroll to **zoom**, drag to **orbit**, press **□** and a panel is *expanded* — the camera flies in until it fills the view, and **□ again flies back out** to the view you had — **ⓘ** opens a pop-up that joins the wall in a free spot (the camera flies to it, and back when you close it), **Overview** zooms the whole workspace out until everything is in frame, and **⟳ Rotate** spins the camera a **full 360°** round the wall. Behind the wall, on the floor, stand twelve **real 3D candlestick charts** — lit, every candle a box, ticking live — that the spin brings into view. **Hover one and click it: that product's chart opens as a pop-up in the wall**, and the camera flies to it. **▶ Tour** plays all of it. Four themes from one drop-down (Default · Phosphor · Amber · Paper), re-dressed live — panels, title bars, menu, backdrop and the floor grid under the workspace.
+Every widget can hang as a panel in **one three.js scene**, and the camera becomes the interface: scroll to **zoom**, drag to **orbit**, press **□** and a panel is *expanded* — the camera flies in until it fills the view, and **□ again flies back out** to the view you had — **ⓘ** opens a pop-up that joins the wall in a free spot (the camera flies to it, and back when you close it), **Overview** zooms the whole workspace out until everything is in frame, and **⟳ Rotate** spins the camera a **full 360°** round the wall. **Click a card of the Charts wall and that chart opens as a pop-up in the wall**, and the camera flies to it. **▶ Tour** plays all of it. Four themes from one drop-down (Default · Phosphor · Amber · Paper), re-dressed live — panels, title bars, menu, backdrop and the floor grid under the workspace.
 
 ![the 3D workspace, day theme — a grid, a candle chart, a gauge, a wall of mini charts and a log hung in one three.js scene](https://raw.githubusercontent.com/hetalhouse/cathode/main/docs/workspace-3d-overview.png)
 
 ![zooming out to the whole workspace, in on a panel, out again, in on the chart — the camera is the interface](https://raw.githubusercontent.com/hetalhouse/cathode/main/docs/workspace-3d-zoom.gif)
-
-![⟳ Rotate spins a full 360° round the wall — from behind, the twelve 3D candlestick charts that stand behind it and the floor grid stretching away; click any chart to open it in the wall](https://raw.githubusercontent.com/hetalhouse/cathode/main/docs/workspace-3d-rotate.png)
 
 ![zoomed in on the candle chart — a panel fills the screen](https://raw.githubusercontent.com/hetalhouse/cathode/main/docs/workspace-3d-zoom.png)
 
