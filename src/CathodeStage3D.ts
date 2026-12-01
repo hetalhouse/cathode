@@ -92,7 +92,7 @@ export interface CathodeStage3DOptions {
   barStyle?: BarStyle
   /** a panel's display (bend / scan lines / glow / magnify) was changed through the menu or the bend shortcut: the full new state */
   onPanelDisplay?: (id: string, display: PanelDisplay) => void
-  /** a panel was resized by dragging its corner (once, on release): its new size in logical px and its new centre (the top-left corner stays put) */
+  /** a panel was resized by dragging an edge or a corner (once, on release): its new size in logical px and its new centre (the edge opposite the one you dragged stays put) */
   onPanelResized?: (id: string, size: { w: number; h: number }, pos: { x: number; y: number; z: number }) => void
 }
 
@@ -144,9 +144,9 @@ export interface PanelOptions {
   actions?: PanelAction[]
   /** start collapsed to its title bar */
   minimized?: boolean
-  /** a corner handle drags the panel to a new size (needs `content.resize`); default false */
+  /** the panel's edges and corners drag it to a new size, like a desktop window (needs `content.resize`); default false */
   resizable?: boolean
-  /** resize limits in logical px (default 240x160 .. 1600x1000) */
+  /** resize limits in logical px (default 240x160 .. 4000x2600) */
   minSize?: { w: number; h: number }
   maxSize?: { w: number; h: number }
 }
@@ -164,18 +164,30 @@ export interface StagePick {
   action: string | null
   /** on the body: the pointer is over the resize handle (the bottom-right corner of a resizable panel) */
   handle: boolean
+  /** on a resizable panel: the edge / corner under the pointer (an edge strip of the whole panel — title bar included — or a corner square), if any */
+  edge: ResizeEdge | null
   /** the raycast hit's UV on the plane (0..1, y up) */
   uv: { x: number; y: number } | null
 }
 
+/** a side or corner of a resizable panel: n / s / e / w, and the four corners */
+export type ResizeEdge = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw'
 const BAR_PX = 26
+// the edge zones: an EDGE_PX strip along each side (wider for a finger), CORNER_PX squares at the corners
+const EDGE_PX = 5, EDGE_PX_TOUCH = 14, CORNER_PX = 14, CORNER_PX_TOUCH = 24
+const EDGE_CURSOR: Record<ResizeEdge, string> = { n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize', nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize' }
 // title-bar controls: BTN_W x BTN_H boxes, BTN_GAP apart, BAR_PAD in from the bar's right edge
 const BTN_W = 20, BTN_H = 18, BTN_GAP = 4, BAR_PAD = 8
 // the resize handle: a HANDLE_PX square at the body's bottom-right corner (geometric — hit-tested on the plane's UV, so a bend can't move it)
 const HANDLE_PX = 16
 // title-bar actions: text buttons (mono ACTION_FONT), ACTION_GAP apart
 const ACTION_FONT = '11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', ACTION_GAP = 4
-const DEFAULT_MIN = { w: 240, h: 160 }, DEFAULT_MAX = { w: 1600, h: 1000 }
+// the default size limits (logical px). The ceiling is generous because a panel's size is relative to the SCREEN only up close: zoomed out, a 1600px panel is a small patch, and
+// the user must still be able to drag it bigger. The backing texture is capped separately (TEX_MAX px on the longer side), so a huge panel costs a softer texture, not GPU memory.
+const DEFAULT_MIN = { w: 240, h: 160 }, DEFAULT_MAX = { w: 4000, h: 2600 }
+const TEX_MAX = 4096
+/** the pixel ratio for a panel's backing store: the screen's, unless that would take it past TEX_MAX */
+const texDpr = (w: number, h: number) => Math.min(window.devicePixelRatio || 1, TEX_MAX / Math.max(w, h))
 
 /** One panel: a surface mesh + a title bar, in a group the stage moves around. */
 export class Panel3D {
@@ -253,7 +265,7 @@ export class Panel3D {
     if (o.look) s.setLook(o.look)
     this._display = { curvature: o.look?.curvature ?? 0, scanlines: o.look?.scanlines ?? true, glow: this.glow, magnify: o.look?.magnify ?? false }
 
-    s.resize(o.content.width, o.content.height, window.devicePixelRatio || 1)
+    s.resize(o.content.width, o.content.height, texDpr(o.content.width, o.content.height))
     o.content.attach?.(() => this.invalidate())
   }
 
@@ -292,7 +304,7 @@ export class Panel3D {
     h = Math.round(Math.min(this.maxSize.h, Math.max(this.minSize.h, h)))
     if (w === this.content.width && h === this.content.height) return false
     this.content.resize!(w, h)
-    this.content.surface.resize(w, h, window.devicePixelRatio || 1)
+    this.content.surface.resize(w, h, texDpr(w, h))
     const ppu = this.stage.pxPerUnit, bh = BAR_PX / ppu
     this.body.geometry.dispose(); this.body.geometry = new THREE.PlaneGeometry(w / ppu, h / ppu)
     this.bar.geometry.dispose();  this.bar.geometry  = new THREE.PlaneGeometry(w / ppu, bh)
@@ -574,7 +586,7 @@ export class CathodeStage3D {
   private readonly passThrough: boolean
   private swallowClick = false
   private pressedControl: { panel: Panel3D; control: PanelControl | null; action: string | null } | null = null
-  private resizing: { panel: Panel3D; tl: THREE.Vector3; right: THREE.Vector3; up: THREE.Vector3; plane: THREE.Plane; moved: boolean } | null = null
+  private resizing: { panel: Panel3D; edge: ResizeEdge; tl: THREE.Vector3; right: THREE.Vector3; up: THREE.Vector3; plane: THREE.Plane; w0: number; h0: number; u0: number; v0: number; moved: boolean } | null = null
   private hoverGrip: Panel3D | null = null
   private hoverBar: Panel3D | null = null
   private cancelFly: (() => void) | null = null
@@ -976,6 +988,22 @@ export class CathodeStage3D {
     return Math.max(1, Math.abs(b.x - a.x) / 8)
   }
 
+  /** the resize edge / corner at a point of a resizable panel, in px from the BODY's top-left (y < 0 is the title bar above it); null in the middle, on a collapsed panel, or when not resizable */
+  private edgeAt(panel: Panel3D, part: 'bar' | 'body', x: number, y: number): ResizeEdge | null {
+    if (!panel.resizable || panel.minimized) return null
+    const touch = this.touchPointer
+    const e = touch ? EDGE_PX_TOUCH : EDGE_PX, c = touch ? CORNER_PX_TOUCH : CORNER_PX
+    const W = panel.content.width, H = panel.content.height
+    const top = -BAR_PX                                          // the panel's outer top (the title bar sits on the body)
+    const l = x < c, r = x > W - c, t = y < top + c, b = y > H - c
+    const le = x < e, re = x > W - e, te = y < top + e, be = y > H - e
+    if (t && l) return 'nw'; if (t && r) return 'ne'; if (b && l) return 'sw'; if (b && r) return 'se'
+    if (te) return 'n'; if (be) return 's'; if (le) return 'w'; if (re) return 'e'
+    return null
+  }
+  /** a finger (not a mouse) is the pointer: fatter edge zones */
+  private touchPointer = false
+
   /** The nearest panel part under a client point (bodies and title bars; raised panels win ties). */
   pick(clientX: number, clientY: number): StagePick | null {
     this.setRay(clientX, clientY)
@@ -997,7 +1025,8 @@ export class CathodeStage3D {
     const action = part === 'bar' && best.uv && !control ? panel.actionAt(best.uv.x * panel.content.width, (1 - best.uv.y) * BAR_PX) : null
     const handle = part === 'body' && panel.resizable && !panel.minimized && !!best.uv
       && best.uv.x * panel.content.width > panel.content.width - HANDLE_PX && (1 - best.uv.y) * panel.content.height > panel.content.height - HANDLE_PX
-    return { panel, part, content, control, action, handle, uv: best.uv ? { x: best.uv.x, y: best.uv.y } : null }
+    const edge = best.uv ? this.edgeAt(panel, part, best.uv.x * panel.content.width, part === 'bar' ? (1 - best.uv.y) * BAR_PX - BAR_PX : (1 - best.uv.y) * panel.content.height) : null
+    return { panel, part, content, control: edge ? null : control, action: edge ? null : action, handle, edge, uv: best.uv ? { x: best.uv.x, y: best.uv.y } : null }
   }
 
   /**
@@ -1118,6 +1147,7 @@ export class CathodeStage3D {
 
   private onPointerDown(e: PointerEvent) {
     if (e.button !== 0 || !this.accepts(e)) return
+    this.touchPointer = e.pointerType === 'touch'
     // the Display menu: a press on a row acts; a press anywhere else closes it (and goes on to do whatever it was aimed at)
     if (this.menu?.isOpen) {
       const row = this.pickMenu(e.clientX, e.clientY)
@@ -1135,15 +1165,15 @@ export class CathodeStage3D {
     if (this.controls) this.controls.enabled = false   // …and never orbits
     this.setFocus(hit.panel.id)
     this.suppressClick = false
-    if (hit.part === 'bar' && (hit.control || hit.action)) {
+    if (hit.edge) {
+      this.startResize(hit.panel, hit.edge)
+      this.setCursor(EDGE_CURSOR[hit.edge])
+    } else if (hit.part === 'bar' && (hit.control || hit.action)) {
       this.pressedControl = { panel: hit.panel, control: hit.control, action: hit.action }   // a press on a control is a button, never a drag
       this.setCursor('pointer')
     } else if (hit.part === 'bar') {
       this.startDrag(hit.panel)
       this.setCursor('grabbing')
-    } else if (hit.handle) {
-      this.startResize(hit.panel)
-      this.setCursor('nwse-resize')
     } else {
       this.pressed = hit.panel
       this.send(hit.panel, 'down', e)
@@ -1161,14 +1191,15 @@ export class CathodeStage3D {
       this.menu.setHover(row)
       if (row) { this.setHover(null, e); this.setHoverBar(null, null); this.setHoverGrip(null); this.setLens(null); this.setCursor('pointer'); return }
     }
+    this.touchPointer = e.pointerType === 'touch'
     const hit = this.pick(e.clientX, e.clientY)
-    this.setLens(hit && hit.part === 'body' && !hit.handle ? hit : null)
+    this.setLens(hit && hit.part === 'body' && !hit.edge ? hit : null)
     this.setHoverGrip(hit?.handle ? hit.panel : null)
-    this.setHover(hit && hit.part === 'body' && !hit.handle ? hit.panel : null, e)
+    this.setHover(hit && hit.part === 'body' && !hit.edge ? hit.panel : null, e)
     this.setHoverBar(hit && hit.part === 'bar' ? hit.panel : null, hit?.control ?? null, hit?.action ?? null)
     if (!hit) { this.setCursor(''); return }
+    if (hit.edge) { this.setCursor(EDGE_CURSOR[hit.edge]); return }
     if (hit.part === 'bar') { this.setCursor(hit.control || hit.action ? 'pointer' : 'grab'); return }
-    if (hit.handle) { this.setCursor('nwse-resize'); return }
     const cursor = this.send(hit.panel, 'move', e)
     if (cursor) this.setCursor(cursor)
   }
@@ -1344,7 +1375,7 @@ export class CathodeStage3D {
 
   // ── Resize (ray–plane on the panel's own plane; the TOP-LEFT corner stays put) ──────────────────────────
 
-  private startResize(panel: Panel3D) {
+  private startResize(panel: Panel3D, edge: ResizeEdge) {
     this.menu?.close()
     panel.group.updateWorldMatrix(true, true)
     const q = panel.group.getWorldQuaternion(new THREE.Quaternion())
@@ -1353,9 +1384,13 @@ export class CathodeStage3D {
     const ppu = this.pxPerUnit
     const tl = panel.body.localToWorld(new THREE.Vector3(-panel.content.width / ppu / 2, panel.content.height / ppu / 2, 0))
     const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal, tl)
-    this.resizing = { panel, tl, right, up, plane, moved: false }
+    // where the pointer is on the panel's plane (px right of / below the body's top-left) when the press lands: the drag is relative to it, so the edge does not jump
+    const p = new THREE.Vector3(); let u0 = 0, v0 = 0
+    if (this.ray.ray.intersectPlane(plane, p)) { const d = p.sub(tl); u0 = d.dot(right) * ppu; v0 = -d.dot(up) * ppu }
+    this.resizing = { panel, edge, tl, right, up, plane, w0: panel.content.width, h0: panel.content.height, u0, v0, moved: false }
   }
 
+  /** the edge you hold moves with the pointer; the edge opposite it (and the corner opposite a corner) stays where it is */
   private resizeTo(e: PointerEvent) {
     const r = this.resizing!
     this.setRay(e.clientX, e.clientY)
@@ -1363,13 +1398,17 @@ export class CathodeStage3D {
     if (!this.ray.ray.intersectPlane(r.plane, p)) return
     const ppu = this.pxPerUnit
     const d = p.sub(r.tl)
-    const w = Math.round(d.dot(r.right) * ppu), h = Math.round(-d.dot(r.up) * ppu)    // (the panel clamps to its limits)
+    const du = d.dot(r.right) * ppu - r.u0, dv = -d.dot(r.up) * ppu - r.v0     // px the pointer has travelled right / down
     const panel = r.panel
-    const cw = Math.round(Math.min(panel.maxSize.w, Math.max(panel.minSize.w, w)))
-    const ch = Math.round(Math.min(panel.maxSize.h, Math.max(panel.minSize.h, h)))
+    const clampW = (w: number) => Math.round(Math.min(panel.maxSize.w, Math.max(panel.minSize.w, w)))
+    const clampH = (h: number) => Math.round(Math.min(panel.maxSize.h, Math.max(panel.minSize.h, h)))
+    const west = r.edge.includes('w'), east = r.edge.includes('e'), north = r.edge.includes('n'), south = r.edge.includes('s')
+    const cw = west ? clampW(r.w0 - du) : east ? clampW(r.w0 + du) : r.w0
+    const ch = north ? clampH(r.h0 - dv) : south ? clampH(r.h0 + dv) : r.h0
     if (cw === panel.content.width && ch === panel.content.height) return
-    // keep the top-left corner where it is: the centre sits half the NEW size right of / below it
-    panel.group.position.copy(r.tl).addScaledVector(r.right, cw / ppu / 2).addScaledVector(r.up, -ch / ppu / 2)
+    const left = west ? r.w0 - cw : 0, top = north ? r.h0 - ch : 0      // how far the body's top-left moved (right / down), in px
+    const tl = r.tl.clone().addScaledVector(r.right, left / ppu).addScaledVector(r.up, -top / ppu)
+    panel.group.position.copy(tl).addScaledVector(r.right, cw / ppu / 2).addScaledVector(r.up, -ch / ppu / 2)
     panel.resize(cw, ch)
     r.moved = true
   }
