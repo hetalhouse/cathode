@@ -28,6 +28,7 @@ interface Look {
   bg: string; dot: string; floor: string; floorAlpha: number
   panel: { curvature: number; scanlines: boolean; glow: boolean }
   up: string; down: string
+  surface: string                                // a panel's solid background
   ui: { ink: string; btnBg: string; btnBorder: string; btnInk: string; btnHoverInk: string; capBg: string; capInk: string; hint: string }
 }
 const LOOKS: Record<Theme, Look> = {
@@ -35,28 +36,28 @@ const LOOKS: Record<Theme, Look> = {
     bars: { bg: '#e6edf6', bgFocused: '#f3f7fc', line: '#b9c7da', lineFocused: '#2f6fd0', text: '#5a6b80', textFocused: '#1d2b3d', title: '#2f6fd0', titleFocused: '#1f56ad', box: '#b9c7da', boxFocused: '#8aa0bd', accent: '#1f9d66', accentText: '#0b2a1a' },
     menu: { bg: '#f8fafd', border: '#b9c7da', text: '#1d2b3d', muted: '#6b7c92', accent: '#2f6fd0', divider: '#d6dfeb', hover: 'rgba(47,111,208,0.10)' },
     bg: 'radial-gradient(ellipse at 50% 30%, #fbfdff 0%, #eaf1fa 55%, #d3e0f1 100%)', dot: 'rgba(47,111,208,0.16)', floor: '#2f6fd0', floorAlpha: 0.55,
-    panel: { curvature: 5, scanlines: false, glow: false }, up: '#16794f', down: '#c0392b',
+    panel: { curvature: 5, scanlines: false, glow: false }, up: '#16794f', down: '#c0392b', surface: '#f7fafe',
     ui: { ink: '#2f6fd0', btnBg: 'rgba(255,255,255,0.75)', btnBorder: '#b9c7da', btnInk: '#33465e', btnHoverInk: '#fff', capBg: 'rgba(31,86,173,0.92)', capInk: '#fff', hint: '#5a6b80' },
   },
   none: {
     bars: { bg: '#12122a', bgFocused: '#181840', line: '#26324a', lineFocused: '#40a0f0', text: '#6a85a8', textFocused: '#b8d0ea', title: '#40a0f0', titleFocused: '#7cc4ff', box: '#26324a', boxFocused: '#3a5a80', accent: '#00bc8c', accentText: '#e8fff6' },
     menu: { bg: '#10182a', border: '#2a3a55', text: '#c0d0e0', muted: '#6a7f96', accent: '#40a0f0', divider: '#1e2a3a', hover: 'rgba(255,255,255,0.07)' },
     bg: 'radial-gradient(ellipse at 50% 30%, #131c33 0%, #0a1020 60%, #060a14 100%)', dot: 'rgba(64,160,240,0.14)', floor: '#40a0f0', floorAlpha: 0.5,
-    panel: { curvature: 8, scanlines: true, glow: false }, up: '#00bc8c', down: '#e74c3c',
+    panel: { curvature: 8, scanlines: true, glow: false }, up: '#00bc8c', down: '#e74c3c', surface: '#0b1322',
     ui: { ink: '#40a0f0', btnBg: 'rgba(16,24,42,0.78)', btnBorder: '#2a3a55', btnInk: '#a8c4e4', btnHoverInk: '#06101e', capBg: 'rgba(64,160,240,0.95)', capInk: '#06101e', hint: '#6a85a8' },
   },
   phosphor: {
     bars: {},   // the stage's default green-on-black bar
     menu: {},
     bg: 'radial-gradient(ellipse at 50% 30%, #0e1a22 0%, #070d12 60%, #04080b 100%)', dot: 'rgba(110,231,167,0.14)', floor: '#6ee7a7', floorAlpha: 0.5,
-    panel: { curvature: 10, scanlines: true, glow: true }, up: '#6ee7a7', down: '#f87171',
+    panel: { curvature: 10, scanlines: true, glow: true }, up: '#6ee7a7', down: '#f87171', surface: '#050c09',
     ui: { ink: '#6ee7a7', btnBg: 'rgba(8,19,14,0.7)', btnBorder: '#2f6b4c', btnInk: '#9fd9bd', btnHoverInk: '#06150e', capBg: 'rgba(110,231,167,0.95)', capInk: '#06150e', hint: '#6fae8f' },
   },
   amber: {
     bars: { bg: '#1a1205', bgFocused: '#271a07', line: '#5e4310', lineFocused: '#ffcc33', text: '#b8883a', textFocused: '#ffd983', title: '#ffcc33', titleFocused: '#ffe08a', box: '#5e4310', boxFocused: '#8a6418', accent: '#ffcc33', accentText: '#2a1c04' },
     menu: { bg: '#1a1205', border: '#5e4310', text: '#ffd983', muted: '#b8883a', accent: '#ffcc33', divider: '#3a2a0a', hover: 'rgba(255,204,51,0.10)' },
     bg: 'radial-gradient(ellipse at 50% 30%, #20160a 0%, #120c04 60%, #0a0702 100%)', dot: 'rgba(255,204,51,0.13)', floor: '#ffb62e', floorAlpha: 0.5,
-    panel: { curvature: 10, scanlines: true, glow: true }, up: '#ffcc33', down: '#d9531e',
+    panel: { curvature: 10, scanlines: true, glow: true }, up: '#ffcc33', down: '#d9531e', surface: '#130d04',
     ui: { ink: '#ffcc33', btnBg: 'rgba(26,18,5,0.78)', btnBorder: '#5e4310', btnInk: '#e0b560', btnHoverInk: '#1a1205', capBg: 'rgba(255,204,51,0.95)', capInk: '#1a1205', hint: '#b8883a' },
   },
 }
@@ -237,28 +238,35 @@ function build(keepPose: StageCameraPose | null) {
     setTilt: (v: number) => { if (tiltTimer) clearInterval(tiltTimer); tiltTimer = null; gaugeRef?.update({ value: v, stance: v >= 0 ? 'net long' : 'net short' }) } }   // (tests + tools/capture-workspace.mjs drive the scene through it)
 }
 
-/** a thin outline round a panel — body AND title bar — in the theme's rule colour (its accent when focused); glass alone has no silhouette */
+/** a thin outline round a panel — body AND title bar — in the theme's rule colour (its accent when focused), over a SOLID background in the theme's surface colour (no see-through to the scene) */
 const frames = new Map<string, THREE.LineLoop>()
+const backs = new Map<string, THREE.Mesh>()
 const frameColor = (focused: boolean) => { const L = look(); return new THREE.Color(focused ? (L.bars.lineFocused ?? L.ui.ink) : (L.bars.line ?? L.ui.btnBorder)) }
 function frameOf<T extends { id: string; group: THREE.Object3D; content: { width: number; height: number }; bar: THREE.Mesh; minimized: boolean }>(panel: T): T {
   const quad = new THREE.BufferGeometry()
   quad.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], 3))
   const line = new THREE.LineLoop(quad, new THREE.LineBasicMaterial({ color: frameColor(stage?.focusedId === panel.id), depthWrite: false, toneMapped: false }))
+  const back = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: look().surface, toneMapped: false }))   // opaque: drawn before (under) the panel's own pixels
+  back.position.z = -0.004
   const fit = () => {   // re-fitted every draw, so a resize drag is followed live
     const sx = panel.content.width / stage!.pxPerUnit, sy = panel.content.height / stage!.pxPerUnit
+    const bw = panel as unknown as { body: THREE.Mesh }
+    if (back.scale.x !== sx || back.scale.y !== sy) { back.scale.set(sx, sy, 1); back.updateMatrixWorld(true) }
+    back.visible = !panel.minimized; back.renderOrder = bw.body.renderOrder - 0.5
     const bh = (panel.bar.geometry as THREE.PlaneGeometry).parameters.height
     const h = panel.minimized ? bh : sy + bh, y = panel.minimized ? sy / 2 + bh / 2 : bh / 2
     if (line.scale.x !== sx || line.scale.y !== h || line.position.y !== y) { line.scale.set(sx, h, 1); line.position.y = y; line.updateMatrixWorld(true) }
   }
   fit(); line.onBeforeRender = fit; line.frustumCulled = false; line.position.z = 0.002   // a hair in front of the plane
-  panel.group.add(line); frames.set(panel.id, line)
+  back.frustumCulled = false; back.onBeforeRender = fit
+  panel.group.add(back, line); frames.set(panel.id, line); backs.set(panel.id, back)
   return panel
 }
 function paintFrames(focusedId: string | null) {
-  for (const [id, l] of frames) { if (!stage?.panels.has(id)) { l.geometry.dispose(); frames.delete(id); continue } ;(l.material as THREE.LineBasicMaterial).color.copy(frameColor(id === focusedId)) }
+  for (const [id, l] of frames) { if (!stage?.panels.has(id)) { l.geometry.dispose(); frames.delete(id); backs.get(id)?.geometry.dispose(); backs.delete(id); continue } ;(l.material as THREE.LineBasicMaterial).color.copy(frameColor(id === focusedId)) }
   stage?.invalidate()
 }
-function teardown() { frames.clear(); if (tiltTimer) clearInterval(tiltTimer); tiltTimer = null; if (floor) { floor.geometry.dispose(); (floor.material as THREE.Material).dispose() } floor = null; spinToken++; rotating.value = false; orbit = null; dropTakeover(host.value); stage?.dispose(); stage = null; gaugeRef = null }
+function teardown() { frames.clear(); backs.clear(); if (tiltTimer) clearInterval(tiltTimer); tiltTimer = null; if (floor) { floor.geometry.dispose(); (floor.material as THREE.Material).dispose() } floor = null; spinToken++; rotating.value = false; orbit = null; dropTakeover(host.value); stage?.dispose(); stage = null; gaugeRef = null }
 
 // ⓘ on a panel: what it is — a POP-UP that joins the wall in a free spot beside it (never over another panel), then the camera zooms to it; □ on the pop-up flies back, ✕ closes it
 const INFO: Record<PanelId, string[]> = {

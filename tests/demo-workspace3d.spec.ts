@@ -25,17 +25,17 @@ const settle = async (page: Page) => { let prev = await dist(page); for (let i =
 const allIn = (e: Awaited<ReturnType<typeof extents>>) => Object.values(e).every((c) => c.minX >= -0.01 && c.maxX <= 1.01 && c.minY >= -0.01 && c.maxY <= 1.01);
 
 test.describe('demo: the 3D Workspace tab', () => {
-  test('it is the front door, in the DAY theme: five panels in one scene, the page chrome light, the whole workspace in frame', async ({ page }) => {
+  test('it is the front door, in the AMBER theme (the default, set on load): five panels in one scene, the whole workspace in frame', async ({ page }) => {
     const errors: string[] = []; page.on('pageerror', (e) => errors.push(String(e)));
     await open(page);
     await expect(page.locator('.tab-btn.active')).toHaveText(/3D Workspace/);
-    await expect(page.locator('.demo-shell')).toHaveClass(/cathode-light/);                      // paper = the day theme, page chrome included
-    await expect(page.locator('[data-testid="ws3d"]')).toHaveClass(/t-paper/);
+    await expect(page.locator('.demo-shell')).not.toHaveClass(/cathode-light/);                  // amber is a dark theme
+    await expect(page.locator('[data-testid="ws3d"]')).toHaveClass(/t-amber/);
     expect(await page.evaluate(() => [...(window as any).__ws3d.stage.panels.keys()].sort())).toEqual(['candle', 'log', 'tilt', 'trades', 'wall']);
     expect(allIn(await extents(page)), 'the start view frames every panel').toBe(true);
     expect(await page.evaluate(() => (window as any).__ws3d.stage.barStyle)).toBe('cockpit');
     // the look is the Theme drop-down's — there are no separate Day / Night buttons
-    await expect(page.locator('.demo-bar select').first()).toHaveValue('paper');
+    await expect(page.locator('.demo-bar select').first()).toHaveValue('amber');
     await expect(page.getByRole('button', { name: /Night|Day/ })).toHaveCount(0);
     expect(errors).toEqual([]);
   });
@@ -109,7 +109,7 @@ test.describe('demo: the 3D Workspace tab', () => {
     const a = await snap();
     expect(a.sizes.trades![0], 'the resize took').not.toBe(w0); expect(a.expanded).toBe('candle');
     // change the theme
-    await page.locator('.demo-bar select').first().selectOption('amber');
+    await page.locator('.demo-bar select').first().selectOption('paper');
     await page.waitForTimeout(1500); await settle(page);
     const b = await snap();
     expect(b.sizes, 'every size kept').toEqual(a.sizes);
@@ -179,8 +179,8 @@ test.describe('demo: the 3D Workspace tab', () => {
     const sel = page.locator('.demo-bar select').first();
     const bar = () => page.evaluate(() => (window as any).__ws3d.stage.barColors.bg as string);
     const floorColor = () => page.evaluate(() => '#' + (window as any).__ws3d.floor.material.uniforms.uColor.value.getHexString());
-    expect(await bar()).toBe('#e6edf6');
-    const paperFloor = await floorColor();
+    expect(await bar(), 'the default is amber').toBe('#1a1205');
+    const paperFloor = await floorColor();   // (the start theme's floor)
     await sel.selectOption('phosphor');
     await page.waitForTimeout(900);
     await expect(page.locator('.demo-shell')).not.toHaveClass(/cathode-light/);
@@ -290,7 +290,7 @@ test.describe('demo: the 3D Workspace tab', () => {
     await open(page);
     await settle(page);
     // the drop-down names the theme in force
-    expect(await page.evaluate(() => { const s = document.querySelector('.demo-bar select') as HTMLSelectElement; return s.selectedOptions[0].textContent!.trim(); })).toBe('Paper (light)');
+    expect(await page.evaluate(() => { const s = document.querySelector('.demo-bar select') as HTMLSelectElement; return s.selectedOptions[0].textContent!.trim(); })).toBe('Amber');
     // the floor behind the wall is there from the front (fainter), not only after a rotation
     const behind = await page.evaluate(() => { const f = (window as any).__ws3d.floor.material; return f.fragmentShader.includes('max(uBack, 0.5)') && f.uniforms.uBack.value === 0; });
     expect(behind, 'at the front the behind-the-wall floor is drawn (min strength .5), not discarded').toBe(true);
@@ -318,11 +318,11 @@ test.describe('demo: the 3D Workspace tab', () => {
     expect(a.length).toBe(5);
     for (const f of a) { expect(f.has, f.id + ' has a frame').toBe(true); expect(f.w, 'as wide as the panel').toBeCloseTo(f.pw, 3); expect(f.h, 'body + bar').toBeGreaterThan(0); }
     expect(new Set(a.map((f) => f.hex)).size, 'one rule colour at rest').toBe(1);
-    expect(a[0].hex, 'the Paper rule colour').toBe('#b9c7da');
+    expect(a[0].hex, 'the Amber rule colour').toBe('#5e4310');
     await page.evaluate(() => (window as any).__ws3d.stage.setFocus('candle')); await page.waitForTimeout(250);
     const b = await frames();
-    expect(b.find((f) => f.id === 'candle')!.hex, 'the focused panel\'s frame takes the accent').toBe('#2f6fd0');
-    expect(b.filter((f) => f.id !== 'candle').every((f) => f.hex === '#b9c7da')).toBe(true);
+    expect(b.find((f) => f.id === 'candle')!.hex, 'the focused panel\'s frame takes the accent').toBe('#ffcc33');
+    expect(b.filter((f) => f.id !== 'candle').every((f) => f.hex === '#5e4310')).toBe(true);
     await page.getByRole('button', { name: 'Tour' }).count();                              // (a pop-up joins through the same path)
     await page.evaluate(() => (window as any).__ws3d.openAbout('wall')); await page.waitForTimeout(1200);
     expect((await frames()).find((f) => f.id === 'about-wall')?.has, 'a pop-up is framed too').toBe(true);
@@ -371,8 +371,8 @@ test.describe('demo: the 3D Workspace tab', () => {
     const glow = await page.evaluate(() => (window as any).__ws3d.stage.clientPointForMenuRow('glow'));
     await page.mouse.click(glow.x, glow.y); await page.waitForTimeout(300);
     const s1 = await state();
-    expect(s1.glow.every(Boolean), 'every panel now glows').toBe(true);
-    expect(s0.glow.every(Boolean), 'they did not before').toBe(false);
+    const wasOn = s0.glow.every(Boolean);                                  // (amber's panels glow by default: the switch is on when EVERY panel has it, so the click turns it OFF for all)
+    expect(s1.glow.every((g) => g === !wasOn), 'the click reached every panel').toBe(true);
     // Magnify too; and the bend + steps every panel
     const mag = await page.evaluate(() => (window as any).__ws3d.stage.clientPointForMenuRow('magnify'));
     await page.mouse.click(mag.x, mag.y); await page.waitForTimeout(250);
@@ -390,5 +390,21 @@ test.describe('demo: the 3D Workspace tab', () => {
     await page.mouse.click(pt.x, pt.y, { button: 'right' }); await page.waitForTimeout(400);
     const own = await state();
     expect(own.open && !own.all, 'a panel opens its own menu').toBe(true);
+  });
+
+  test('panels have a SOLID background — an opaque plane in the theme\'s surface colour under each one (nothing of the scene shows through), recoloured with the theme, hidden when collapsed', async ({ page }) => {
+    await open(page);
+    await settle(page);
+    const backs = () => page.evaluate(() => [...(window as any).__ws3d.stage.panels.values()].map((p: any) => { const m = p.group.children.find((c: any) => c.isMesh && c.material?.isMeshBasicMaterial && !c.material.transparent && c !== p.body && c !== p.bar); return m ? { hex: '#' + m.material.color.getHexString(), visible: m.visible as boolean, opaque: !m.material.transparent, w: m.scale.x as number, pw: p.content.width / (window as any).__ws3d.stage.pxPerUnit } : null; }));
+    const a = await backs();
+    expect(a.length).toBe(5);
+    for (const b of a) { expect(b, 'every panel has a backing').not.toBeNull(); expect(b!.opaque).toBe(true); expect(b!.visible).toBe(true); expect(b!.w, 'as wide as the panel').toBeCloseTo(b!.pw, 3); }
+    expect(a[0]!.hex, 'Amber surface').toBe('#130d04');
+    await page.locator('.demo-bar select').first().selectOption('none'); await page.waitForTimeout(1500);
+    expect((await backs())[0]!.hex, 'follows the theme').toBe('#0b1322');
+    // a collapsed panel is its title bar alone: no backing
+    await page.evaluate(() => (window as any).__ws3d.stage.setPanelMinimized('log', true)); await page.waitForTimeout(400);
+    const log = await page.evaluate(() => { const p = (window as any).__ws3d.stage.panels.get('log'); const m = p.group.children.find((c: any) => c.isMesh && c.material?.isMeshBasicMaterial && !c.material.transparent && c !== p.body && c !== p.bar); return m.visible as boolean; });
+    expect(log, 'collapsed: no body, no backing').toBe(false);
   });
 });
