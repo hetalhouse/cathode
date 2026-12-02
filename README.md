@@ -14,7 +14,7 @@
 
 <sup>Curvature is **signed** (−45…45): positive bulges convex like a CRT tube, negative dishes concave — the panel wraps around a focal point like a room. Sweep reproduces with `npm run capture:bend`. Header filter popups are drawn in-canvas, so they bend too.</sup>
 
-**[▶ Try it live](https://bradyhouse.github.io/cathode/)** — opens on the 3D workspace; the curve slider is the fun part on the Grid tab.
+**[▶ Try it live](https://hetalhouse.github.io/cathode/)** — opens on the 3D workspace; the curve slider is the fun part on the Grid tab.
 **[🎬 Watch the 26-second tour (mp4)](https://github.com/hetalhouse/cathode/raw/main/docs/demo.mp4)** — workspace → magnifier lens → three.js candles → themes.
 
 <sup>Stills reproduce with `npm run capture:hero` (see `tools/capture-hero.mjs`); the workspace hero lives at [`docs/hero.png`](https://raw.githubusercontent.com/hetalhouse/cathode/main/docs/hero.png).</sup>
@@ -33,7 +33,7 @@ Every widget can hang as a panel in **one three.js scene**, and the camera becom
 
 ![the same workspace in the Phosphor theme — green-on-black panels and title bars, a green floor grid, re-dressed live from the Theme drop-down](https://raw.githubusercontent.com/hetalhouse/cathode/main/docs/workspace-3d-night.png)
 
-**[▶ Open the 3D workspace](https://bradyhouse.github.io/cathode/)** — it is the demo's front door; **▶ Tour** plays the fly-in and fly-out, a pop-up joining the wall, and the 360° spin for you. Stills and the sweep reproduce with `npm run capture:workspace`.
+**[▶ Open the 3D workspace](https://hetalhouse.github.io/cathode/)** — it is the demo's front door; **▶ Tour** plays the fly-in and fly-out, a pop-up joining the wall, and the 360° spin for you. Stills and the sweep reproduce with `npm run capture:workspace`.
 
 ```ts
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'

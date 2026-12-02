@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.24.0 — 2026-12-01
+
+**Windows you can really resize, and a menu that belongs to the scene.** Mostly additive — but two defaults change, flagged below.
+
+- **Resize from any edge or corner**, like a desktop window. Drag any side or corner of a `resizable` panel (the title bar's top and sides included) and the **opposite edge stays put**; the cursor
+  shows `ew-` / `ns-` / `nwse-` / `nesw-resize` (wider zones for a finger). The zones are geometric (hit-tested on the plane's UV, so a bend can't move them). `pick()` gains **`edge`**
+  (`ResizeEdge`: `n s e w ne nw se sw`); `handle` (the bottom-right grip) is unchanged. `onPanelResized` still fires once on release.
+- **⚠ Default size ceiling raised: `maxSize` 1600×1000 → 4000×2600.** Zoomed out, 1600px is a small patch of the screen and a panel "stopped growing". The backing texture is capped at 4096px on
+  its longer side, so a huge panel gets a softer texture, not GPU memory. Pass `maxSize` to keep the old limit.
+- **The Display menu wears the panels' chrome** — mono type, a title-bar band, scan lines, a double rule, square switches — and floats on its own plane over a soft shadow (it was a flat sans-serif popup).
+- **⚠ Right-click on EMPTY scene opens the Display menu for ALL visible panels** (headed `ALL PANELS`: a switch is on when every panel has it, the bend shown is their average; each change is reported
+  through `onPanelDisplay` per panel). Before, that right-click went through to the page. `displayMenu: { scene: false }` keeps the old behaviour.
+- **`stage.expansion` / `stage.restoreExpansion(id, pose)`** — the expanded panel *and* the camera pose its restore control flies back to, so a host that rebuilds the stage (a theme change) can carry an
+  expansion across.
+- **Demo:** a **phone layout** (≤640px: four full-size touch buttons, the touch hint, a start view on the chart panel); a thin **frame** round every panel; a **double-click on a title bar expands** the
+  panel (again restores); a **theme change keeps** every panel's size and place, the camera and an expanded panel; a click on a Charts-wall card opens its chart; the 3D candlestick skyline is gone.
+  Live at **[hetalhouse.github.io/cathode](https://hetalhouse.github.io/cathode/)**.
+
+New members: `ResizeEdge`, `StagePick.edge`, `CathodeStage3D.expansion` / `restoreExpansion`, `displayMenu.scene`.
+
 ## 0.23.0 — 2026-11-25
 
 **Pop-ups join the wall, never land on it.** The panels of a stage are a *wall* — upright, side by side in one plane. A pop-up (a detail view, a help panel, a chart opened from a row) now takes a
