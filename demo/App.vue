@@ -23,8 +23,8 @@ type DemoTab = 'grid' | 'workspace' | 'stage3d' | 'log' | 'candle' | 'wall' | 't
 const activeTab = ref<DemoTab>(((): DemoTab => { const t = new URLSearchParams(location.search).get('tab'); return (['grid', 'workspace', 'stage3d', 'log', 'candle', 'wall', 'terminal', 'gauge'].includes(t ?? '') ? t : 'stage3d') as DemoTab })())
 
 type Theme = 'none' | 'phosphor' | 'amber' | 'paper'
-// the 3D Workspace (the front door) is a DAY scene to start with: its look follows this drop-down like every other tab's
-const theme    = ref<Theme>(activeTab.value === 'stage3d' ? 'paper' : 'none')
+// the demo opens in AMBER (every tab, the 3D Workspace included); the look follows this drop-down
+const theme    = ref<Theme>('amber')
 const isDark   = computed(() => theme.value !== 'paper')
 // the drop-down always shows the theme in force: a browser restoring a form control's old value (reload, back/forward) must not leave it saying "Default (dark)" over a paper scene
 const themeSelect = ref<HTMLSelectElement | null>(null)
