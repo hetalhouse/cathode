@@ -541,7 +541,10 @@ function createModel(opts: GridModelOptions, scope: ReturnType<typeof effectScop
     const d = hdrDrag; hdrDrag = null
     if (!d) return
     if (d.active) {
+      // swallow the click that ends this press if there is one (released over the canvas) — but not the NEXT click: a header dragged UP is released outside the canvas, which fires no click,
+      // so the flag is cleared as soon as the release's own events have run
       wasDragging = true
+      setTimeout(() => { wasDragging = false }, 0)
       if (d.view?.hide) hideColumn(d.colId)
       else moveColumn(d.colId, d.before)
     }

@@ -97,4 +97,14 @@ test.describe('grid columns: drag to reorder, drag up to hide, restore from the 
     // it is the panel's own menu: with the COLUMNS section
     expect(await page.evaluate(() => !!(window as any).__stage3d.stage.menu?.cols), 'it has the COLUMNS section').toBe(true);
   });
+
+  test('after a header is dragged UP (hidden), the very next click works — the drag does not swallow it', async ({ page }) => {
+    await open(page);
+    const f = (await headerPt(page, 0))!;
+    await drag(page, f, 0, -70); await page.mouse.up(); await page.waitForTimeout(150);
+    expect((await hidden(page)).length).toBe(1);
+    const c = (await headerPt(page, 1))!;                                   // a plain click on a header: it must sort
+    await page.mouse.click(c.x, c.y); await page.waitForTimeout(150);
+    expect(await page.evaluate(() => (window as any).__stage3d.grid.model.sortState.value.length), 'the first click after the drag sorted').toBe(1);
+  });
 });
