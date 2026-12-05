@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.26.0 — 2026-12-05
+
+**Additive — a framework-free entry point.**
+
+- **`@hetalhouse/cathode/core`** (ESM, no Vue): `drawGauge` + the gauge types/colours (`GAUGE_THEME_COLORS`, `GaugeDrawOpts`, …) and the lens-shader helpers (`createLensUniforms`, `writeLensUniforms`,
+  `eventToLensUV`, `LENS_*`). The `.vue` components are a thin lifecycle layer around this pure drawing code, so React / Svelte / vanilla wrappers can drive the same pixels.
+- **`vue` and `three` are now optional peer dependencies.** Using only `/core` no longer drags Vue into the install; the main entry still needs `vue` and `three`, as before.
+
 ## 0.25.1 — 2026-12-05
 
 **Fix only — no API changes.**
