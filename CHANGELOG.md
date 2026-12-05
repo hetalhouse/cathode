@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.25.1 — 2026-12-05
+
+**Fix only — no API changes.**
+
+- **A grid header dragged away no longer swallows the next click.** A header dragged **up** (to hide it) is released outside the canvas, so no click follows — but the "was dragging" flag that swallows the
+  release's own click stayed set and ate the **next** click on the grid (a ⋮ icon, a sort, a cell). It now clears as soon as the release's own events have run.
+
 ## 0.25.0 — 2026-12-05
 
 **Arrange a grid's columns.** Drag a header to reorder, drag it up to hide it, restore from the menu. Additive — one visible change: grids in a stage panel now carry a **⋮** at the right of every header.
