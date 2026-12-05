@@ -953,11 +953,12 @@ export class CathodeStage3D {
   // ── Rendering (on demand) ───────────────────────────────────────────────────
 
   invalidate() {
-    if (this.raf || this.rendering) return
+    if (this.disposed || this.raf || this.rendering) return
     this.raf = requestAnimationFrame(() => { this.raf = 0; this.frame() })
   }
 
   private frame() {
+    if (this.disposed) return
     this.rendering = true
     for (const p of this.panels.values()) p.paintIfDirty()
     this.controls?.update()
@@ -1477,7 +1478,11 @@ export class CathodeStage3D {
 
   // ── Teardown ────────────────────────────────────────────────────────────────
 
+  /** set by dispose(): a late invalidate() (a content callback, a controls event, a ResizeObserver tick) must not queue a frame on the released WebGL context */
+  private disposed = false
+
   dispose() {
+    this.disposed = true
     this.cancelFly?.()
     cancelAnimationFrame(this.raf)
     this.resizeObserver.disconnect()
