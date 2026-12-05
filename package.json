@@ -1,6 +1,6 @@
 {
   "name": "@hetalhouse/cathode",
-  "version": "0.25.1",
+  "version": "0.26.0",
   "description": "A retro CRT curved-screen datagrid for the web",
   "license": "MIT",
   "author": "Brady House <bradyhouse@gmail.com>",
@@ -60,6 +60,14 @@
   "peerDependencies": {
     "three": "^0.170.0",
     "vue": "^3.4.0"
+  },
+  "peerDependenciesMeta": {
+    "three": {
+      "optional": true
+    },
+    "vue": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@playwright/test": "^1.59.1",
