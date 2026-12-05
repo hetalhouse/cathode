@@ -22,8 +22,8 @@ import type { ColDef, ColState, GridApi, ResolvedCol } from './types'
 import {
   drawGrid, hitTest,
   isOnFilterIcon, isOnResizeHandle, colLeft,
-  layoutFilterPopup, drawFilterPopup, hitFilterPopup, type FilterPopupLayout,
-  HEADER_H, THEME_COLORS,
+  layoutFilterPopup, drawFilterPopup, hitFilterPopup, type FilterPopupLayout, type ColumnDragView,
+  HEADER_H, THEME_COLORS, MENU_ICON_W, isOnMenuIcon, drawColumnDrag,
   aggregate,
   wrapTextLines, rowHeightFor, buildRowOffsets, rowAtOffset, gridCellFont,
 } from './CanvasGrid'
@@ -41,7 +41,9 @@ export interface GridPointer {
 export interface GridEmit {
   (e: 'row-clicked',    p: { data: any, event: MouseEvent }): void
   (e: 'cell-selected',  p: { data: any, row: number, col: number, colId: string }): void
-  (e: 'column-resized' | 'sort-changed' | 'filter-changed'): void
+  (e: 'column-resized' | 'sort-changed' | 'filter-changed' | 'column-moved' | 'column-visible-changed'): void
+  /** the ⋮ at the right of a header was clicked: the column and the viewport point (canvas px) to anchor a menu at */
+  (e: 'column-menu', p: { colId: string, x: number, y: number }): void
 }
 
 /** Side-effects the model asks of its presenter. All optional except redraw. */
@@ -52,6 +54,8 @@ export interface GridHost {
   focusCanvas?(): void
   focusFilterInput?(): void
   blurFilterInput?(): void
+  /** open the host's column menu at a viewport point (canvas px) — the header's ⋮ icon asks for it */
+  openColumnMenu?(x: number, y: number): void
 }
 
 export interface GridModelOptions {
@@ -63,6 +67,8 @@ export interface GridModelOptions {
   theme:                () => string
   emit:                 GridEmit
   host:                 GridHost
+  /** draw a ⋮ column-menu icon at the far right of every header (default false) */
+  columnMenu?:          () => boolean
 }
 
 export interface GridPaintOpts { dpr: number, glow: boolean }
@@ -87,6 +93,8 @@ function createModel(opts: GridModelOptions, scope: ReturnType<typeof effectScop
   const colFilters    = reactive<Record<string, string>>({})
   const colWidths     = reactive<Record<string, number>>({})   // hint-space overrides
   const hiddenCols    = reactive(new Set<string>())
+  /** the user's column order (ids); a column not listed follows, in definition order. Hidden columns keep their place. */
+  const colOrder      = ref<string[]>([])
   const refreshKey    = ref(0)
 
   // ── Canvas dimensions (set by setViewport) ──────────────────────────────────
@@ -142,16 +150,80 @@ function createModel(opts: GridModelOptions, scope: ReturnType<typeof effectScop
 
   // ── resolvedCols — applies user-set width overrides (hint-space) ────────────
 
+  /** every column id, in the user's order (hidden ones included, where they were) */
+  function fullOrder(): string[] {
+    const ids = opts.columnDefs().map(colIdOf)
+    const known = colOrder.value.filter(id => ids.includes(id))
+    return [...known, ...ids.filter(id => !known.includes(id))]
+  }
+
   const resolvedCols = computed<ResolvedCol[]>(() => {
     const defaults = opts.defaultColDef?.() ?? {}
-    return opts.columnDefs()
-      .filter(def => !hiddenCols.has(colIdOf(def)))
-      .map(def => {
-        const colId  = colIdOf(def)
-        const merged = { ...defaults, ...def } as ColDef
-        return { colId, colDef: merged, width: colWidths[colId] ?? merged.width ?? 100 }
+    const byId = new Map(opts.columnDefs().map(def => [colIdOf(def), def] as const))
+    return fullOrder()
+      .filter(id => !hiddenCols.has(id))
+      .map(id => {
+        const merged = { ...defaults, ...byId.get(id)! } as ColDef
+        return { colId: id, colDef: merged, width: colWidths[id] ?? merged.width ?? 100 }
       })
   })
+
+  /** the columns the user has dragged out of view (restore with showColumn / showAllColumns) */
+  const hiddenColumns = computed(() => {
+    const defaults = opts.defaultColDef?.() ?? {}
+    const byId = new Map(opts.columnDefs().map(def => [colIdOf(def), def] as const))
+    return fullOrder().filter(id => hiddenCols.has(id)).map(id => ({ colId: id, label: (({ ...defaults, ...byId.get(id)! }) as ColDef).headerName ?? id }))
+  })
+
+  function afterColumnsChanged() {
+    scrollX.value = Math.max(0, Math.min(maxScrollX.value, scrollX.value))
+    const n = displayCols.value.length
+    if (selectedCell.value && selectedCell.value.col >= n) selectedCell.value = { row: selectedCell.value.row, col: Math.max(0, n - 1) }
+    if (selectionAnchor.value && selectionAnchor.value.col >= n) selectionAnchor.value = { row: selectionAnchor.value.row, col: Math.max(0, n - 1) }
+    host.redraw()
+  }
+
+  /** move a column to sit BEFORE another visible column (or after the last visible one when `beforeColId` is null). Returns whether anything moved. */
+  function moveColumn(colId: string, beforeColId: string | null): boolean {
+    const was = fullOrder()
+    if (!was.includes(colId) || colId === beforeColId) return false
+    const next = was.filter(id => id !== colId)
+    let at = beforeColId ? next.indexOf(beforeColId) : -1
+    if (at < 0) { let last = -1; next.forEach((id, i) => { if (!hiddenCols.has(id)) last = i }); at = last + 1 }
+    next.splice(at, 0, colId)
+    if (next.join('\u0000') === was.join('\u0000')) return false
+    colOrder.value = next
+    emit('column-moved')
+    afterColumnsChanged()
+    return true
+  }
+
+  /** take a column out of view (never the last one). Returns whether it was hidden. */
+  function hideColumn(colId: string): boolean {
+    if (hiddenCols.has(colId) || resolvedCols.value.length <= 1 || !resolvedCols.value.some(c => c.colId === colId)) return false
+    hiddenCols.add(colId)
+    if (activeFilter.value === colId) activeFilter.value = null
+    emit('column-visible-changed')
+    afterColumnsChanged()
+    return true
+  }
+
+  /** bring a hidden column back, where it was */
+  function showColumn(colId: string): boolean {
+    if (!hiddenCols.has(colId)) return false
+    hiddenCols.delete(colId)
+    emit('column-visible-changed')
+    afterColumnsChanged()
+    return true
+  }
+
+  function showAllColumns(): boolean {
+    if (!hiddenCols.size) return false
+    hiddenCols.clear()
+    emit('column-visible-changed')
+    afterColumnsChanged()
+    return true
+  }
 
   /**
    * displayCols — columns scaled so they EXACTLY fill canvasW.
@@ -436,6 +508,46 @@ function createModel(opts: GridModelOptions, scope: ReturnType<typeof effectScop
     host.redraw()
   }
 
+  // ── Header drag: reorder (left / right) or hide (up, off the headers) ───────
+  // A press on a header that travels more than HDRAG_START px becomes a column drag: the ghost follows the pointer, a line shows where it would land,
+  // and releasing there moves it. Above the headers (HIDE_DY px up) the ghost turns red and releasing hides the column (the menu restores it).
+  const HDRAG_START = 5, HIDE_DY = 12
+  interface HeaderDrag { colId: string; startCx: number; startCy: number; sx: number; sy: number; scale: number; active: boolean; view: ColumnDragView | null; before: string | null }
+  let hdrDrag: HeaderDrag | null = null
+  const columnMenuOn = () => opts.columnMenu?.() === true
+  const menuPad = () => (columnMenuOn() ? MENU_ICON_W : 0)
+
+  function headerDragMove(clientX: number, clientY: number) {
+    const d = hdrDrag!
+    const dx = (clientX - d.sx) * d.scale, dy = (clientY - d.sy) * d.scale
+    if (!d.active) {
+      if (Math.hypot(dx, dy) < HDRAG_START) return
+      d.active = true
+      activeFilter.value = null
+    }
+    const x = d.startCx + dx, y = d.startCy + dy                    // content x, canvas y
+    const cols = displayCols.value
+    const others = cols.filter(c => c.colId !== d.colId)
+    let idx = 0
+    for (const o of others) { const i = cols.indexOf(o); if (x > colLeft(i, cols) + o.width / 2) idx++ }
+    const target = others[idx] ?? null
+    d.before = target ? target.colId : null
+    const dropX = target ? colLeft(cols.indexOf(target), cols) : cols.reduce((sum, c) => sum + c.width, 0)
+    d.view = { colId: d.colId, x, hide: y < -HIDE_DY, dropX }
+    host.redraw()
+  }
+
+  function headerDragEnd() {
+    const d = hdrDrag; hdrDrag = null
+    if (!d) return
+    if (d.active) {
+      wasDragging = true
+      if (d.view?.hide) hideColumn(d.colId)
+      else moveColumn(d.colId, d.before)
+    }
+    host.redraw()
+  }
+
   // ── Column resize + pan-to-scroll ───────────────────────────────────────────
   // Resize adjusts the PROPORTIONAL width of a column while keeping all columns filling the
   // container. We convert from display-pixel drag delta to hint-space so that displayCols
@@ -494,6 +606,7 @@ function createModel(opts: GridModelOptions, scope: ReturnType<typeof effectScop
 
   /** Document-level pointer move: continues a pan or a column resize. */
   function globalMove(clientX: number, clientY: number) {
+    if (hdrDrag) { headerDragMove(clientX, clientY); return }
     if (panActive) { panMove(clientX, clientY); return }
     if (!resizeActive) return
 
@@ -515,6 +628,7 @@ function createModel(opts: GridModelOptions, scope: ReturnType<typeof effectScop
 
   /** Document-level pointer up: ends a pan or a column resize. */
   function globalUp() {
+    headerDragEnd()
     panEnd()
     if (resizeActive) {
       resizeActive = false
@@ -628,6 +742,17 @@ function createModel(opts: GridModelOptions, scope: ReturnType<typeof effectScop
         return
       }
     }
+
+    // not on a resize handle: a press on a header cell may become a column drag (unless it is on the filter / menu icon, which are clicks)
+    const h = hit(p.cx, p.cy)
+    if (h.area === 'header' && h.colIdx >= 0) {
+      const col = displayCols.value[h.colIdx]
+      const clx = colLeft(h.colIdx, displayCols.value)
+      const onIcon = (!!col.colDef.filter && isOnFilterIcon(contentCx, clx, col.width, p.hitScale, menuPad())) || (columnMenuOn() && isOnMenuIcon(contentCx, clx, col.width, p.hitScale))
+      if (!onIcon && col.colDef.suppressMovable !== true) {
+        hdrDrag = { colId: col.colId, startCx: contentCx, startCy: p.cy, sx: clientX, sy: clientY, scale: p.hitScale, active: false, view: null, before: null }
+      }
+    }
   }
 
   /**
@@ -659,7 +784,14 @@ function createModel(opts: GridModelOptions, scope: ReturnType<typeof effectScop
       const clx       = colLeft(h.colIdx, displayCols.value)
       const contentCx = p.cx + scrollX.value
 
-      if (col.colDef.filter && isOnFilterIcon(contentCx, clx, col.width, p.hitScale)) {
+      if (columnMenuOn() && isOnMenuIcon(contentCx, clx, col.width, p.hitScale)) {
+        // the ⋮: ask the host for its column menu, anchored under the icon
+        result.stopPropagation = true
+        activeFilter.value = null
+        const x = Math.max(0, clx - scrollX.value + col.width - MENU_ICON_W), y = HEADER_H
+        emit('column-menu', { colId: col.colId, x, y })
+        host.openColumnMenu?.(x, y)
+      } else if (col.colDef.filter && isOnFilterIcon(contentCx, clx, col.width, p.hitScale, menuPad())) {
         result.stopPropagation = true
         if (activeFilter.value === col.colId) {
           activeFilter.value = null
@@ -896,6 +1028,15 @@ function createModel(opts: GridModelOptions, scope: ReturnType<typeof effectScop
     drawFilterPopup(ctx, filterLayout, filterPopupValue.value, caretOn.value, colors)
   }
 
+  // The header-drag overlay (ghost + insertion line), drawn into the content canvas so it rides the warp like the filter popup.
+  function drawDragOverlay(canvas: HTMLCanvasElement, dpr: number) {
+    if (!hdrDrag?.active || !hdrDrag.view || !canvas.width) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    drawColumnDrag(ctx, canvas.width / dpr, displayCols.value, scrollX.value, hdrDrag.view, THEME_COLORS[opts.theme()] ?? THEME_COLORS['none'])
+  }
+
   /** Paint the whole grid (body + popup) into `canvas` — a CathodeSurface painter callback. */
   function paint(canvas: HTMLCanvasElement, { dpr, glow }: GridPaintOpts) {
     drawGrid(canvas, {
@@ -919,8 +1060,10 @@ function createModel(opts: GridModelOptions, scope: ReturnType<typeof effectScop
       formatCell,
       getCellStyle,
       aggregateRow: aggregateRow.value,
+      columnMenu: columnMenuOn(),
       dpr,
     })
+    drawDragOverlay(canvas, dpr)
     drawPopupOverlay(canvas, dpr)
   }
 
@@ -934,8 +1077,9 @@ function createModel(opts: GridModelOptions, scope: ReturnType<typeof effectScop
     },
 
     getColumnState(): ColState[] {
-      return opts.columnDefs().map(def => {
-        const colId = colIdOf(def)
+      const byId = new Map(opts.columnDefs().map(def => [colIdOf(def), def] as const))
+      return fullOrder().map(colId => {
+        const def = byId.get(colId)!
         return {
           colId,
           hide:      hiddenCols.has(colId),
@@ -947,7 +1091,8 @@ function createModel(opts: GridModelOptions, scope: ReturnType<typeof effectScop
       })
     },
 
-    applyColumnState({ state }) {
+    applyColumnState({ state, applyOrder }) {
+      if (applyOrder) colOrder.value = state.map(s => s.colId)
       const sorted = state.filter(s => s.sort)
         .sort((a, b) => (a.sortIndex ?? 0) - (b.sortIndex ?? 0))
       if (sorted.length) sortState.value = sorted.map(s => ({ colId: s.colId, dir: s.sort! }))
@@ -1046,6 +1191,7 @@ function createModel(opts: GridModelOptions, scope: ReturnType<typeof effectScop
     // reactive state / derived
     scrollX, scrollY, maxScrollX, maxScrollY,
     filteredRows, displayCols, resolvedCols, aggregateRow, rowHeights,
+    hiddenColumns, moveColumn, hideColumn, showColumn, showAllColumns,
     firstVisibleRow, lastVisibleRow, visibleRowCount,
     selectedCell, selectionAnchor, hoveredRow,
     activeFilter, filterPopupValue, caretOn,
@@ -1054,6 +1200,7 @@ function createModel(opts: GridModelOptions, scope: ReturnType<typeof effectScop
     // helpers
     formatCell, getCellValue, hit,
     get resizing() { return resizeActive },
+    get columnDragging() { return !!hdrDrag?.active },
     get panning()  { return panActive },
     // viewport + scrolling
     setViewport, pageUp, pageDown, ensureRowVisible, ensureColVisible,

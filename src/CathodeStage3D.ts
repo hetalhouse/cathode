@@ -864,6 +864,7 @@ export class CathodeStage3D {
     if (this.panels.has(o.id)) throw new Error(`CathodeStage3D: duplicate panel id "${o.id}"`)
     const p = new Panel3D(this, o)
     p.content.surface.setAnisotropy(this.renderer.capabilities.getMaxAnisotropy())
+    p.content.attachMenu?.((x, y) => this.openDisplayMenu(o.id, x, y))   // (a grid's ⋮ header icon)
     this.panels.set(o.id, p)
     this.scene.add(p.group)
     this.raise(p)
@@ -1350,9 +1351,9 @@ export class CathodeStage3D {
   /** the client point of a menu row's centre (for tests / tours), or null when the menu is closed */
   clientPointForMenuRow(row: MenuRow): { x: number; y: number } | null {
     if (!this.menu?.isOpen) return null
-    const { x, y } = DisplayMenu3D.rowCentre(row)
+    const { x, y } = this.menu.rowCentre(row)
     this.menu.mesh.updateWorldMatrix(true, false)
-    const v = this.menu.mesh.localToWorld(new THREE.Vector3((x - DisplayMenu3D.width / 2) / this.pxPerUnit, (DisplayMenu3D.height / 2 - y) / this.pxPerUnit, 0)).project(this.camera)
+    const v = this.menu.mesh.localToWorld(new THREE.Vector3((x - DisplayMenu3D.width / 2) / this.pxPerUnit, (this.menu.height / 2 - y) / this.pxPerUnit, 0)).project(this.camera)
     const r = this.canvas.getBoundingClientRect()
     return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height }
   }
@@ -1378,11 +1379,20 @@ export class CathodeStage3D {
       curvature: Math.round(ps.reduce((a, p) => a + p.display.curvature, 0) / Math.max(1, ps.length)) }
   }
   private menuAct(row: MenuRow) {
+    // restore a column the user dragged out of view (the COLUMNS section of a grid panel's menu)
+    if (row === 'cols-all' || row.startsWith('col:')) {
+      const cols = this.menu?.panel?.content.columns
+      if (!cols) return
+      if (row === 'cols-all') cols.restoreAll(); else cols.restore(row.slice(4))
+      this.menu!.refreshColumns()
+      this.invalidate()
+      return
+    }
     if (this.menu?.all) {
       const ps = [...this.panels.values()].filter((p) => p.visible), cur = this.allDisplay()
       for (const p of ps) {
         if (row === 'curve-' || row === 'curve+') this.stepBend(p, row === 'curve+' ? CURVE_STEP : -CURVE_STEP)
-        else this.applyDisplay(p, { [row]: !cur[row] } as Partial<PanelDisplay>)
+        else { const k = row as 'scanlines' | 'glow' | 'magnify'; this.applyDisplay(p, { [k]: !cur[k] } as Partial<PanelDisplay>) }
       }
       this.menu.update(this.allDisplay())
       return
@@ -1391,7 +1401,8 @@ export class CathodeStage3D {
     if (!p) return
     const d = p.display
     if (row === 'curve-' || row === 'curve+') { this.stepBend(p, row === 'curve+' ? CURVE_STEP : -CURVE_STEP); return }
-    this.applyDisplay(p, { [row]: !d[row] } as Partial<PanelDisplay>)
+    const k = row as 'scanlines' | 'glow' | 'magnify'
+    this.applyDisplay(p, { [k]: !d[k] } as Partial<PanelDisplay>)
   }
 
   private stepBend(p: Panel3D, step: number) {

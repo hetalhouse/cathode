@@ -52,6 +52,8 @@ const props = withDefaults(defineProps<{
    * pre-0.7 behavior (bend is purely visual).
    */
   bendField?: boolean
+  /** a ⋮ icon at the far right of every header: a click emits `column-menu` (with the column and an anchor point) so you can show your own column menu */
+  columnMenu?: boolean
 }>(), {
   rowData:            () => [],
   rowHeight:          28,
@@ -61,6 +63,7 @@ const props = withDefaults(defineProps<{
   glow:               true,
   magnify:            false,
   bendField:          true,
+  columnMenu:         false,
   pagination:         true,
   paginationPageSize: 200,   // effectively unlimited; auto-fit drives page size
 })
@@ -74,6 +77,12 @@ const emit = defineEmits<{
   'column-resized':   []
   'sort-changed':     []
   'filter-changed':   []
+  /** a header was dragged to a new place (the order is in `api.getColumnState()`) */
+  'column-moved':     []
+  /** a column was dragged up off the headers (hidden), or brought back (`api.applyColumnState`) */
+  'column-visible-changed': []
+  /** the header's ⋮ icon was clicked (needs `columnMenu`): the column and the point under the icon, in canvas px */
+  'column-menu':      [{ colId: string, x: number, y: number }]
 }>()
 
 // ── The grid model ────────────────────────────────────────────────────────────
@@ -91,6 +100,7 @@ const model = useGridModel({
   pinnedBottomRowData: () => props.pinnedBottomRowData,
   rowHeight:           () => props.rowHeight,
   theme:               () => props.theme,
+  columnMenu:          () => props.columnMenu,
   emit:                emit as unknown as GridEmit,
   host: {
     redraw:           () => redraw(),

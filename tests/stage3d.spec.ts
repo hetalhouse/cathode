@@ -60,13 +60,13 @@ test.describe('CathodeStage3D', () => {
 
   test('the filter popup is typed into directly (no DOM input in 3D)', async ({ page }) => {
     await open(page, '&curv=0');
-    // "Product" is the filterable column; its filter icon is the right 24px of the header cell.
+    // "Product" is the filterable column; its filter icon is the 24px left of the ⋮ menu icon at the right of the header cell.
     // (Columns are scaled up to fill the 640px canvas, so read the real edges from the model.)
     const edge = await page.evaluate(() => {
       const cols = (window as any).__stage3d.grid.model.displayCols.value;
       return cols[0].width + cols[1].width;   // right edge of column 2 ("Product")
     });
-    const icon = await contentToClient(page, 'trades', edge - 12, 15);
+    const icon = await contentToClient(page, 'trades', edge - 30, 15);
     await page.mouse.click(icon.x, icon.y);
     await page.waitForTimeout(150);
     expect(await page.evaluate(() => (window as any).__stage3d.grid.model.activeFilter.value)).toBe('product');
