@@ -423,4 +423,16 @@ test.describe('demo: the 3D Workspace tab', () => {
     await page.mouse.move(750, 800); for (let i = 0; i < 6; i++) { await page.mouse.wheel(0, -240); await page.waitForTimeout(60); } await page.waitForTimeout(1800);
     expect((await pose())[2], 'a wheel zoom was kept').toBeLessThan(first[2] - 0.05);
   });
+
+  test('leaving the 3D Workspace tab raises no page error (a disposed stage never renders again) — with or without a theme change first', async ({ page }) => {
+    test.setTimeout(90_000);
+    const errors: string[] = []; page.on('pageerror', (e) => errors.push(e.message));
+    await open(page);
+    await page.getByRole('button', { name: /^workspace$/i }).click(); await page.waitForTimeout(1200);
+    await page.getByRole('button', { name: /3D workspace/i }).first().click();
+    await page.waitForFunction(() => !!(window as any).__ws3d); await page.waitForTimeout(1500);
+    await page.locator('.demo-bar select').first().selectOption('amber'); await page.waitForTimeout(1200);
+    await page.getByRole('button', { name: /^workspace$/i }).click(); await page.waitForTimeout(1500);
+    expect(errors, JSON.stringify(errors)).toEqual([]);
+  });
 });
