@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // capture-workspace.mjs — the 3D Workspace tab (the demo's front door) as README / npm-page material:
-//   docs/workspace-3d-overview.png  the workspace in the default (Amber) theme, every panel in frame
+//   docs/workspace-3d-overview.png  the workspace in the default (dark) theme, every panel in frame
 //   docs/workspace-3d-zoom.png      zoomed in on the chart ("a panel fills the screen")
 //   docs/workspace-3d-night.png     the same scene, Phosphor (the Theme drop-down)
 //   docs/workspace-3d-zoom.gif (+ .mp4)  a zoom-out / zoom-in sweep, camera driven frame by frame (deterministic, not real time)
@@ -45,7 +45,7 @@ await page.locator(".demo-bar select").first().selectOption("phosphor");   // th
 await page.waitForTimeout(900);
 await page.evaluate(() => window.__ws3d.setTilt(0.62));   // (switching the look rebuilds the scene — and restarts the gauge's idle swing)
 await snap("workspace-3d-night", 1800);
-await page.locator(".demo-bar select").first().selectOption("amber");
+await page.locator(".demo-bar select").first().selectOption("none");
 await page.waitForTimeout(900);
 await page.evaluate(() => window.__ws3d.setTilt(0.62));
 

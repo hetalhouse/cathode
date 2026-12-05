@@ -148,11 +148,22 @@ function updateBackMix() {
 }
 const takeCamera = () => cancelSpin(false)   // a press / the wheel anywhere on the scene is the user taking over: the spin stops where it is (as the dashboard's scene stops auto-rotating)
 function wireRotate(c: OrbitControls) { c.addEventListener('change', updateBackMix) }
+// the start view is fitted to the canvas — but coming back to this tab the canvas is still laid out / measured a moment AFTER the stage is built, so a view fitted at build time can be wrong
+// (too close, panels cropped). Re-fit as the size settles, until the user touches the camera.
+let settleRO: ResizeObserver | null = null, settleTimer: ReturnType<typeof setTimeout> | null = null, touchedCamera = false
+function stopSettling() { settleRO?.disconnect(); settleRO = null; if (settleTimer) clearTimeout(settleTimer); settleTimer = null }
+function fitWhileSettling(el: HTMLElement) {
+  stopSettling(); touchedCamera = false
+  const refit = () => { if (touchedCamera || !stage || rotating.value) return; const p = homePose(); if (p) stage.setCameraPose(p) }
+  requestAnimationFrame(() => requestAnimationFrame(refit))
+  if (typeof ResizeObserver !== 'undefined') { settleRO = new ResizeObserver(() => refit()); settleRO.observe(el) }
+  settleTimer = setTimeout(stopSettling, 1500)
+}
 // a press that travels is an orbit, not a click: the card under its release must not open
 let pressAt: { x: number; y: number } | null = null, pressMoved = false
-const pressDown = (e: PointerEvent) => { pressAt = { x: e.clientX, y: e.clientY }; pressMoved = false }
+const pressDown = (e: PointerEvent) => { pressAt = { x: e.clientX, y: e.clientY }; pressMoved = false; touchedCamera = true }
 const pressMove = (e: PointerEvent) => { if (pressAt && Math.hypot(e.clientX - pressAt.x, e.clientY - pressAt.y) > 5) pressMoved = true }
-function listenForTakeover(el: HTMLElement) { el.addEventListener('pointerdown', takeCamera, true); el.addEventListener('wheel', takeCamera, { capture: true, passive: true }); el.addEventListener('pointerdown', pressDown, true); el.addEventListener('pointermove', pressMove, true) }
+function listenForTakeover(el: HTMLElement) { el.addEventListener('pointerdown', takeCamera, true); el.addEventListener('wheel', takeCamera, { capture: true, passive: true }); el.addEventListener('wheel', () => { touchedCamera = true }, { capture: true, passive: true }); el.addEventListener('pointerdown', pressDown, true); el.addEventListener('pointermove', pressMove, true) }
 function dropTakeover(el: HTMLElement | null) { el?.removeEventListener('pointerdown', takeCamera, true); el?.removeEventListener('wheel', takeCamera, true); el?.removeEventListener('pointerdown', pressDown, true); el?.removeEventListener('pointermove', pressMove, true) }
 async function spin(fromTour = false): Promise<void> {
   if (!stage || rotating.value) return
@@ -233,6 +244,7 @@ function build(keepPose: StageCameraPose | null) {
   // start from the Overview (or where the camera was, when the theme was just switched)
   const start = keepPose ?? homePose()
   if (start) stage.setCameraPose(start)
+  if (!keepPose) fitWhileSettling(el)
   tiltTimer = setInterval(() => { const v = Math.round(Math.sin(Date.now() / 4000) * 90) / 100; gaugeRef?.update({ value: v, stance: v >= 0 ? 'net long' : 'net short' }) }, 2500)   // (rounded: the read-out prints the value as given)
   ;(window as unknown as Record<string, unknown>).__ws3d = { stage, overview, recenter, tour, stopTour, openAbout, toggleRotate, spin, poseAt, rotating: () => rotating.value, get orbit() { return orbit }, get floor() { return floor }, theme: () => props.theme, layout: LAYOUT, setCaption: (t: string) => { caption.value = t },
     setTilt: (v: number) => { if (tiltTimer) clearInterval(tiltTimer); tiltTimer = null; gaugeRef?.update({ value: v, stance: v >= 0 ? 'net long' : 'net short' }) } }   // (tests + tools/capture-workspace.mjs drive the scene through it)
@@ -266,7 +278,7 @@ function paintFrames(focusedId: string | null) {
   for (const [id, l] of frames) { if (!stage?.panels.has(id)) { l.geometry.dispose(); frames.delete(id); backs.get(id)?.geometry.dispose(); backs.delete(id); continue } ;(l.material as THREE.LineBasicMaterial).color.copy(frameColor(id === focusedId)) }
   stage?.invalidate()
 }
-function teardown() { frames.clear(); backs.clear(); if (tiltTimer) clearInterval(tiltTimer); tiltTimer = null; if (floor) { floor.geometry.dispose(); (floor.material as THREE.Material).dispose() } floor = null; spinToken++; rotating.value = false; orbit = null; dropTakeover(host.value); stage?.dispose(); stage = null; gaugeRef = null }
+function teardown() { stopSettling(); frames.clear(); backs.clear(); if (tiltTimer) clearInterval(tiltTimer); tiltTimer = null; if (floor) { floor.geometry.dispose(); (floor.material as THREE.Material).dispose() } floor = null; spinToken++; rotating.value = false; orbit = null; dropTakeover(host.value); stage?.dispose(); stage = null; gaugeRef = null }
 
 // ⓘ on a panel: what it is — a POP-UP that joins the wall in a free spot beside it (never over another panel), then the camera zooms to it; □ on the pop-up flies back, ✕ closes it
 const INFO: Record<PanelId, string[]> = {
