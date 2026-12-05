@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.25.0 — 2026-12-05
+
+**Arrange a grid's columns.** Drag a header to reorder, drag it up to hide it, restore from the menu. Additive — one visible change: grids in a stage panel now carry a **⋮** at the right of every header.
+
+- **Reorder.** Drag a grid header **left / right**: a ghost header follows the pointer, a line shows where it would land, and releasing there moves the column. A press that doesn't travel (5px) is still a
+  click (sort). `ColDef.suppressMovable: true` opts a column out.
+- **Hide.** Drag a header **up, off the headers**: the ghost turns red (*✕ HIDE*) and releasing hides the column. The last visible column can't be hidden.
+- **Restore.** The panel's Display menu (right-click, **or** the new **⋮** icon at the far right of every header) grows a **COLUMNS** section for a grid: a restore row per hidden column (up to 6, then
+  "+N more"), *restore all*, or a "none hidden" note. A restored column returns where it was; the menu's height follows its content.
+- **API.** `model.moveColumn(colId, beforeColId | null)` / `hideColumn` / `showColumn` / `showAllColumns` / `hiddenColumns`; `api.getColumnState()` is now in **column order** and
+  `api.applyColumnState({ state, applyOrder: true })` restores it (hidden state as before); events `column-moved`, `column-visible-changed`, `column-menu`. `PanelContent` gains `columns`
+  (`hidden / restore / restoreAll`) and `attachMenu(open)` — the stage wires both. `CathodeGrid` (2D) gets the drag and a `columnMenu` prop (off by default) that emits `column-menu` so a host can show its own menu.
+- **Fix:** a disposed stage never renders again — a late `invalidate()` (a content callback, a controls event, a ResizeObserver tick) re-queued a frame on the released WebGL context
+  (`TypeError … reading 'trim'` when leaving a page that held a stage).
+- **Demo:** panels have **solid** backgrounds in the theme's surface colour (no scene showing through the text); coming back to the 3D Workspace tab gives the right start view (it was fitted before the
+  canvas was measured); it opens in **Default (dark)**.
+
+New members: `ColDef.suppressMovable`, `GridModel.moveColumn / hideColumn / showColumn / showAllColumns / hiddenColumns / columnDragging`, `PanelContent.columns / attachMenu`, `MenuRow` `col:<id>` / `cols-all`,
+`CathodeGrid` `columnMenu` prop + `column-moved` / `column-visible-changed` / `column-menu` events.
+
 ## 0.24.0 — 2026-12-01
 
 **Windows you can really resize, and a menu that belongs to the scene.** Mostly additive — but two defaults change, flagged below.
