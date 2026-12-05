@@ -33,6 +33,10 @@
       "import": "./dist/cathode.js",
       "require": "./dist/cathode.umd.cjs"
     },
+    "./core": {
+      "types": "./dist/core.d.ts",
+      "import": "./dist/core.js"
+    },
     "./style": "./dist/cathode.css"
   },
   "files": [
@@ -40,7 +44,7 @@
   ],
   "scripts": {
     "dev": "vite",
-    "build": "vite build --config vite.lib.config.ts && vue-tsc -p tsconfig.lib.json",
+    "build": "vite build --config vite.lib.config.ts && vite build --config vite.core.config.ts && vue-tsc -p tsconfig.lib.json",
     "build:demo": "vite build",
     "preview": "vite preview",
     "typecheck": "vue-tsc --noEmit",
