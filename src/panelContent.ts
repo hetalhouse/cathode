@@ -56,6 +56,14 @@ export interface PanelContent {
   pointer?(e: PanelPointerEvent): string | null | void
   key?(e: KeyboardEvent): void
   /**
+   * The stage hands over a function that opens the panel's Display menu at a content point (px from the body's top-left): a grid's ⋮ header icon asks for it.
+   */
+  attachMenu?(open: (x: number, y: number) => void): void
+  /**
+   * A content with COLUMNS (a grid) exposes the ones dragged out of view: the Display menu then grows a COLUMNS section — a restore row per hidden column, and "restore all".
+   */
+  columns?: { hidden(): { id: string; label: string }[]; restore(id: string): void; restoreAll(): void }
+  /**
    * The panel was resized: lay out for `width` x `height` logical px and update `this.width` / `this.height`. The stage
    * resizes the surface's backing store and repaints afterwards. A content WITHOUT this cannot be resized.
    */
@@ -103,8 +111,10 @@ export function gridContent(o: GridContentOptions): PanelContent & { model: Grid
     rowHeight:           () => o.rowHeight ?? 28,
     theme:               () => theme,
     emit:                o.emit ?? ((() => {}) as GridEmit),
-    host:                { redraw: () => invalidate() },
+    host:                { redraw: () => invalidate(), openColumnMenu: (x, y) => openMenu(x, y) },
+    columnMenu:          () => true,          // a ⋮ at the right of every header opens the panel's Display menu (with its COLUMNS section)
   })
+  let openMenu: (x: number, y: number) => void = () => {}
   model.init()
   model.setViewport(o.width, o.height, o.width, o.height)
 
@@ -145,6 +155,12 @@ export function gridContent(o: GridContentOptions): PanelContent & { model: Grid
   const content: PanelContent & { model: GridModel } = {
     model, surface, width: o.width, height: o.height,
     attach: (fn) => { invalidate = fn },
+    attachMenu: (open) => { openMenu = open },
+    columns: {
+      hidden:     () => model.hiddenColumns.value.map(k => ({ id: k.colId, label: k.label })),
+      restore:    (id) => { model.showColumn(id) },
+      restoreAll: () => { model.showAllColumns() },
+    },
     pointer, key,
     // more room → more columns / rows; the model re-clamps scroll and re-fits the columns to the new canvas
     resize(w, h) { content.width = w; content.height = h; model.setViewport(w, h, w, h); invalidate() },

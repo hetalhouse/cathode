@@ -43,6 +43,8 @@ export interface ColDef<T = any> {
   filter?:    boolean
   resizable?: boolean
   hide?:      boolean
+  /** the column's header cannot be dragged to reorder it, or up to hide it (default: it can) */
+  suppressMovable?: boolean
 
   /**
    * Word-wrap this column's text across multiple lines instead of clipping to

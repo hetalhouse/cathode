@@ -117,7 +117,9 @@ test.describe('the Display menu, in the scene', () => {
     // a press elsewhere closes it AND acts: a click on a grid header sorts
     await rightClick(page, c.x, c.y);
     expect(await menuOn(page)).toBe('trades');
-    const hdr = (await pt(page, 'trades', 200, 15))!;
+    // (the left part of the 2nd header — the right end of a header is the ⋮ menu icon, which is not a sort)
+    const x2 = await page.evaluate(() => (window as any).__stage3d.grid.model.displayCols.value[0].width + 20);
+    const hdr = (await pt(page, 'trades', x2, 15))!;
     await page.mouse.click(hdr.x, hdr.y); await page.waitForTimeout(150);
     expect(await menuOn(page), 'closed by the press').toBeNull();
     expect(await page.evaluate(() => (window as any).__stage3d.grid.model.sortState.value.length), 'and the press still sorted').toBe(1);

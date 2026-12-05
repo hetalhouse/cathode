@@ -126,6 +126,8 @@ export function rowAtOffset(offsets: number[], y: number): number {
 // ── Draw options ───────────────────────────────────────────────────────────────
 
 export interface DrawGridOpts {
+  /** draw a ⋮ column-menu icon at the far right of every header (the host opens its menu on a click there) */
+  columnMenu?:  boolean
   cols:         ResolvedCol[]
   rows:         any[]
   pinnedRows:   any[]
@@ -286,12 +288,21 @@ export function drawGrid(canvas: HTMLCanvasElement, opts: DrawGridOpts): void {
       ctx.fillText(opts.sorts.length > 1 ? `${arrow}${sortIdx + 1}` : arrow, hx + 8 + tw + 4, HEADER_H / 2)
     }
 
-    // Filter icon
+    // Filter icon (moves left to make room for the column-menu icon when there is one)
     if (col.colDef.filter) {
       ctx.font        = `13px system-ui, -apple-system, sans-serif`
       ctx.fillStyle   = hasFilter ? c.accent : c.textHeader
       ctx.globalAlpha = hasFilter ? 1.0 : 0.38
-      ctx.fillText('⌕', hx + col.width - 20, HEADER_H / 2)
+      ctx.fillText('⌕', hx + col.width - 20 - (opts.columnMenu ? MENU_ICON_W : 0), HEADER_H / 2)
+      ctx.globalAlpha = 1.0
+    }
+
+    // Column-menu icon: three stacked dots, strokes not glyphs (a glyph can fall back to a font without it)
+    if (opts.columnMenu && col.width > MENU_ICON_W * 2) {
+      ctx.fillStyle   = c.textHeader
+      ctx.globalAlpha = 0.55
+      const ix = hx + col.width - 13
+      for (const dy of [-4.5, 0, 4.5]) { ctx.beginPath(); ctx.arc(ix, HEADER_H / 2 + dy, 1.5, 0, Math.PI * 2); ctx.fill() }
       ctx.globalAlpha = 1.0
     }
 
@@ -804,9 +815,52 @@ export function colLeft(ci: number, cols: ResolvedCol[]): number {
   return x
 }
 
-/** Is canvas x over the filter icon (right 24px) of a column? */
-export function isOnFilterIcon(cx: number, colStartX: number, colWidth: number, scale = 1): boolean {
-  return cx >= colStartX + colWidth - 24 * scale && cx < colStartX + colWidth
+/** the column-menu icon's zone, px from a column's right edge (the resize handle owns the last 6) */
+export const MENU_ICON_W = 18
+
+/** Is canvas x over the filter icon (right 24px) of a column? `rightPad` (px) is the room kept for the column-menu icon. */
+export function isOnFilterIcon(cx: number, colStartX: number, colWidth: number, scale = 1, rightPad = 0): boolean {
+  const right = colStartX + colWidth - rightPad * scale
+  return cx >= right - 24 * scale && cx < right
+}
+
+/** Is canvas x over the column-menu icon (the ⋮ at the far right, just inside the resize handle) of a column? */
+export function isOnMenuIcon(cx: number, colStartX: number, colWidth: number, scale = 1): boolean {
+  const right = colStartX + colWidth
+  return colWidth > MENU_ICON_W * 2 && cx >= right - MENU_ICON_W * scale && cx < right - 6 * scale
+}
+
+/** A header drag in progress, for the overlay: the column being dragged, where the pointer is (content x), whether releasing now would HIDE it, and where it would land (content x of the insertion line, or null). */
+export interface ColumnDragView { colId: string; x: number; hide: boolean; dropX: number | null }
+
+/**
+ * The header-drag overlay, drawn over the finished grid (LOGICAL px, scrollX removed by the caller passing canvas-space x):
+ * the dragged column's header dimmed where it was, a ghost header riding the pointer, and an insertion line where it would drop —
+ * or, when the pointer is above the headers, the ghost turns red ("✕ HIDE") and the line goes.
+ */
+export function drawColumnDrag(ctx: CanvasRenderingContext2D, W: number, cols: ResolvedCol[], scrollX: number, drag: ColumnDragView, c: GridColors) {
+  const ci = cols.findIndex(k => k.colId === drag.colId)
+  if (ci < 0) return
+  const col = cols[ci]
+  const left = colLeft(ci, cols) - scrollX
+  ctx.save()
+  ctx.beginPath(); ctx.rect(0, 0, W, HEADER_H + 40); ctx.clip()
+  // where it was: dimmed
+  ctx.globalAlpha = 0.45; ctx.fillStyle = '#000'; ctx.fillRect(left, 0, col.width, HEADER_H); ctx.globalAlpha = 1
+  // the ghost
+  const gw = Math.min(Math.max(col.width, 90), 180), gx = Math.max(0, Math.min(W - gw, drag.x - scrollX - gw / 2)), gy = drag.hide ? 2 : 4
+  const tint = drag.hide ? '#e5484d' : c.accent
+  ctx.globalAlpha = 0.92; ctx.fillStyle = c.headerBg; ctx.fillRect(gx, gy, gw, HEADER_H - 6)
+  ctx.globalAlpha = 1; ctx.strokeStyle = tint; ctx.lineWidth = 1.5; ctx.strokeRect(gx + 0.5, gy + 0.5, gw - 1, HEADER_H - 7)
+  ctx.font = `bold ${HDR_FONT_SIZE}px system-ui, -apple-system, sans-serif`; ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.fillStyle = tint
+  const label = drag.hide ? '✕ HIDE' : (col.colDef.headerName ?? col.colId).toUpperCase()
+  ctx.fillText(label, gx + 8, gy + (HEADER_H - 6) / 2)
+  // the insertion line
+  if (!drag.hide && drag.dropX !== null) {
+    const x = Math.max(1, Math.min(W - 1, drag.dropX - scrollX))
+    ctx.strokeStyle = c.accent; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(x, 1); ctx.lineTo(x, HEADER_H + 30); ctx.stroke()
+  }
+  ctx.restore()
 }
 
 /** Is canvas x over the resize handle (right 6px) of a column? `scale` widens the
