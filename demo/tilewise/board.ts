@@ -24,7 +24,7 @@ export function boardContent(getGame: () => Game): PanelContent & { redraw(): vo
       for (let r = 0; r < MAX_PLAYS; r++) {
         const y = P + r * (S + GAP), gu = g.guesses[r], isCur = r === g.guesses.length && !g.over
         for (let i = 0; i < 5; i++) {
-          const x = P + i * (S + GAP), pm = g.pm[i]
+          const x = P + i * (S + GAP), pm = g.pm[r][i]
           // the square underneath: empty, or a premium colour with its label
           ctx.fillStyle = pm ? C[pm] : C.empty; rrect(ctx, x, y, S, S, 6); ctx.fill()
           if (gu) {

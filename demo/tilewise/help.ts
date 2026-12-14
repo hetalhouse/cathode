@@ -37,7 +37,7 @@ export function helpContent(onStart: () => void): PanelContent {
       y += 4
       para('Use the colours to work out the secret word, then play it. You win when all five tiles are green.')
       heading('POINTS')
-      para('Every play scores its tile values, like Scrabble. DL doubles a letter, TL triples it, DW doubles the word. Win early for +30 per unused play.')
+      para('Every play scores its tile values, like Scrabble. Premium squares are scattered at random across the board, and your word scores on the row you play it: DL doubles a letter, TL triples it, DW doubles the word. Win early for +30 per unused play.')
       heading('STUCK?')
       para('Press HINT: a written clue (-10 points), then up to two letters revealed (-20 each).', C.good)
 
