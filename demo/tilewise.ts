@@ -3,6 +3,7 @@
  * The panels hang on ONE flat vertical wall (a classic layout: rules | board over rack | plays); the camera looks straight at it
  * and only zooms (wheel, toward the cursor; Esc pulls back to the whole wall) while a starfield and scrolling grids move behind.
  * The secret word comes from today's headlines (Wikipedia "In the news"); it is blanked out in the IN THE NEWS panel. Offline / ?seed= falls back to the word list.
+ * Behind it, live Go games from online-go.com lie flat on the grid floor and drift toward you (?go=sample for offline sample games, ?go=0 for none).
  * Query: ?skip=1 skips the rules panel · ?curv=<-45..45> bend (default +18: convex, a bulging CRT; negative = concave dish) · ?seed=<text> fixed puzzle (default: today's) · ?decoys=<n> extra rack tiles (default 5) · ?news=0 turns today's headlines off (a ?seed= puzzle does too; ?news=1 forces them on)
  * Type letters / Backspace / Enter, or tap the rack. After a game, Enter (or NEW) starts a fresh puzzle.
  */
@@ -15,7 +16,9 @@ import { VALID, addLetter, addTile, clear, curWord, hint, newGame, play, rngFrom
 import type { Game } from './tilewise/game'
 import { boardContent } from './tilewise/board'
 import { BOARD_H } from './tilewise/board'
-import { BG, createBackdrop } from './tilewise/backdrop'
+import { BG, FLOOR_Y, createBackdrop } from './tilewise/backdrop'
+import { createGoFloor } from './tilewise/go/floor'
+import { GoGame, fromGameData } from './tilewise/go/go'
 import { HELP_H, helpContent } from './tilewise/help'
 import { NEWS_H, newsContent } from './tilewise/newsPanel'
 import { candidates, fetchHeadlines } from './tilewise/news'
@@ -76,8 +79,14 @@ stage.addPanel({ id: 'news', title: 'In the news', content: news, position: [COL
 // the moving world behind the wall; it keeps the stage repainting, so it pauses with the tab and eases off for reduced-motion
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
 const backdrop = createBackdrop(stage.scene, { reduceMotion })
+const goParam = q.get('go')
+const goStatusEl = document.getElementById('gostatus')
+const goFloor = goParam === '0' ? null : createGoFloor(stage.scene, {
+  floorY: FLOOR_Y, mode: goParam === 'sample' ? 'sample' : 'live', maxAnisotropy: stage.renderer.capabilities.getMaxAnisotropy(), reduceMotion,
+  onStatus: (st, text) => { if (goStatusEl) { goStatusEl.dataset.kind = st; goStatusEl.textContent = text; goStatusEl.hidden = false } },
+})
 let lastT = performance.now()
-const tick = (t: number) => { backdrop.update(Math.min(0.05, (t - lastT) / 1000)); lastT = t; stage.invalidate(); requestAnimationFrame(tick) }
+const tick = (t: number) => { const dz = backdrop.update(Math.min(0.05, (t - lastT) / 1000)); goFloor?.update(dz); lastT = t; stage.invalidate(); requestAnimationFrame(tick) }
 requestAnimationFrame(tick)
 
 // Double-click a title bar to zoom in on that panel; double-click it again (or press Esc) to go back to exactly where the camera was.
@@ -93,8 +102,11 @@ function onControl(id: string, control: string) {
   if (control === 'maximize') facePanel(id)
 }
 function goBack() { if (!faced) return; const b = faced.back; faced = null; void stage.flyTo(b, 700) }
-const framePlay = () => { faced = null; const p = stage.framePose(['board', 'rack'], { margin: 0.14 }); if (p) void stage.flyTo(p, 700) }
-const frameAll = () => { faced = null; const p = stage.framePose(undefined, { margin: 0.1 }); if (p) void stage.flyTo(p, 900) }
+// The wall stays on its vertical plane; the camera sits a little ABOVE it, looking slightly down, so the Go boards lying on the floor show as boards, not slivers.
+const LIFT = Number(q.get('lift') ?? 0.8)
+const lifted = (p: ReturnType<typeof stage.framePose>) => p && { position: [p.position[0], p.position[1] + LIFT, p.position[2]] as [number, number, number], target: p.target }
+const framePlay = () => { faced = null; const p = lifted(stage.framePose(['board', 'rack'], { margin: 0.14 })); if (p) void stage.flyTo(p, 700) }
+const frameAll = () => { faced = null; const p = lifted(stage.framePose(undefined, { margin: 0.1 })); if (p) void stage.flyTo(p, 900) }
 const skip = q.get('skip') === '1'
 function startPlaying() { framePlay() }      // the rules stay on the wall, just out of frame; Esc pulls back to see them again
 if (skip) startPlaying()
@@ -163,5 +175,5 @@ if (useNews) void loadNews()
 
 // exposed for the spec
 ;(window as unknown as Record<string, unknown>).__tilewise = {
-  stage, backdrop, onControl, facePanel, goBack, get faced() { return faced }, get game() { return game }, onAction, doPlay, newPuzzle, curWord: () => curWord(game), get story() { return story }, get stories() { return stories }, get pool() { return pool }, get newsStatus() { return newsStatus },
+  stage, backdrop, goFloor, go: { GoGame, fromGameData }, onControl, facePanel, goBack, get faced() { return faced }, get game() { return game }, onAction, doPlay, newPuzzle, curWord: () => curWord(game), get story() { return story }, get stories() { return stories }, get pool() { return pool }, get newsStatus() { return newsStatus },
 }

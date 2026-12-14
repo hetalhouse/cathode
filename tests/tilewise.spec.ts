@@ -7,7 +7,7 @@ import { collectConsoleErrors } from './_helpers';
  * (aimed with stage.clientPointForContent, which inverts the bend), so this proves the canvas rack is playable under curvature.
  * Rack geometry (demo/tilewise/rack.ts): pad 16, gap 8, 5 columns of 56px tiles for the default 10-tile rack; five buttons start at y=150, h=36.
  */
-const SEED = '&seed=spike&curv=-18&skip=1';
+const SEED = '&seed=spike&curv=-18&skip=1&go=0';
 async function open(page: Page, qs = SEED) {
   await page.goto('/tilewise.html?' + qs.replace(/^&/, ''));
   await page.waitForFunction(() => !!(window as any).__tilewise);
@@ -99,7 +99,7 @@ test.describe('Tilewise (cathode spike)', () => {
   });
 
   test('the rules panel opens first and START flies to the game', async ({ page }) => {
-    await open(page, '&seed=spike&curv=-18');           // no skip: the camera opens on the rules
+    await open(page, '&seed=spike&curv=-18&go=0');           // no skip: the camera opens on the rules
     expect(await page.evaluate(() => (window as any).__tilewise.stage.panels.get('help').minimized)).toBe(false);
     await page.screenshot({ path: 'test-results/tilewise-rules.png' });
     await clickRect(page, 'help', 172, 630 - 18 - 20);   // START PLAYING
@@ -250,16 +250,16 @@ test.describe('Tilewise: words from today\'s news', () => {
 
 test.describe('Tilewise: look', () => {
   test('the default look is convex (a bulging CRT), and ?curv= still overrides it', async ({ page }) => {
-    await open(page, 'seed=spike&skip=1');
+    await open(page, 'seed=spike&skip=1&go=0');
     const cur = await page.evaluate(() => [...(window as any).__tilewise.stage.panels.values()].map((p: any) => p.display.curvature));
     expect(cur).toHaveLength(5);
     expect(cur.every((c: number) => c > 0), JSON.stringify(cur)).toBe(true);
-    await open(page, 'seed=spike&skip=1&curv=-12');
+    await open(page, 'seed=spike&skip=1&curv=-12&go=0');
     expect(await page.evaluate(() => (window as any).__tilewise.stage.panels.get('board').display.curvature)).toBe(-12);
   });
 
   test('every panel has a border frame around bar + body, and it stays through folding', async ({ page }) => {
-    await open(page, 'seed=spike&skip=1');
+    await open(page, 'seed=spike&skip=1&go=0');
     const frames = () => page.evaluate(() => [...(window as any).__tilewise.stage.panels.values()].map((p: any) => ({ has: !!p.frame, h: p.frame ? p.frame.children[2].scale.y : 0 })));
     const before = await frames();
     expect(before.every((f: any) => f.has)).toBe(true);
