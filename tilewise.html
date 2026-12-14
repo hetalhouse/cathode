@@ -15,12 +15,15 @@
     #views button:hover { background: #24503f; }
     #views button:focus-visible { outline: 2px solid #7fb4d6; outline-offset: 2px; }
     @media (max-width: 720px) { #hud { display: none; } }
+    #gostatus { position: fixed; left: max(12px, env(safe-area-inset-left)); bottom: max(12px, env(safe-area-inset-bottom)); font: 600 12px system-ui, sans-serif; color: #e9d3a3; background: rgba(16,8,28,.8); border: 1px solid #4b2f73; border-radius: 8px; padding: 8px 12px; }
+    #gostatus[data-kind="live"] { color: #7dffc4; } #gostatus[data-kind="sample"] { color: #ffb86b; }
     #hud { position: fixed; left: 12px; top: 10px; color: #6ee7a7; font: 12px ui-monospace, Menlo, monospace; opacity: .8; pointer-events: none; }
   </style>
 </head>
 <body>
   <div id="stage"></div>
   <div id="hud">Tilewise · type or tap tiles · Enter plays · Backspace undoes · scroll zooms toward the cursor · double-click a title bar to zoom to it, double-click again (or Esc) to go back</div>
+  <div id="gostatus" hidden role="status"></div>
   <div id="views"><button id="view-play" type="button">Play view</button><button id="view-wall" type="button">Whole wall</button></div>
   <script type="module" src="/demo/tilewise.ts"></script>
 </body>

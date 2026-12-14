@@ -7,13 +7,14 @@ import * as THREE from 'three'
 
 const N = 1600
 const X = 24, Y = 14, Z_NEAR = 3, Z_FAR = -60
-const FLOOR_Y = -1.7, CEIL_Y = 2.6
+export const FLOOR_Y = -1.7
+const CEIL_Y = 2.6
 /** deep indigo-black the whole scene fades into (the stage clears to the same colour) */
 export const BG = 0x07040f
 
 export interface Backdrop {
-  /** advance by dt seconds (call every frame) */
-  update(dt: number): void
+  /** advance by dt seconds (call every frame); returns how far the floor moved toward the camera, in world units */
+  update(dt: number): number
   /** a short speed kick — a play was made */
   pulse(strength?: number): void
   /** hold the stars at warp speed (streaks) — a win */
@@ -88,6 +89,7 @@ export function createBackdrop(scene: THREE.Scene, opts: { reduceMotion?: boolea
       }
       scroll = (scroll + dz) % 1
       floor.position.z = -40 + scroll; ceil.position.z = -40 + scroll
+      return dz
     },
     pulse(strength = 1) { if (!calm) kick = Math.min(3, kick + strength) },
     warp(on) { warpTarget = on && !calm ? 1 : 0 },
