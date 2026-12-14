@@ -81,19 +81,19 @@ test.describe('Tilewise (cathode spike)', () => {
     await page.screenshot({ path: 'test-results/tilewise-win.png' });
   });
 
-  test('HINT gives a written clue first, then reveals letters, then runs out', async ({ page }) => {
+  test('the puzzle starts with a FREE hint; HINT then reveals letters (-20 each, twice) and runs out', async ({ page }) => {
     await open(page);
     const g0 = await tw(page).game();
-    expect(g0.clue).toBeNull();
+    expect(g0.clue, 'a free clue from the first move').toBeTruthy();
+    expect(g0.clue!.toLowerCase(), 'the clue must not give the word away').not.toContain(g0.secret);
+    expect(g0.hints, 'the free hint is not counted or charged').toBe(0);
+    expect(g0.score).toBe(0); expect(g0.reveals).toEqual([]);
     await button(page, 'hint');
     const g1 = await tw(page).game();
-    expect(g1.hints).toBe(1);
-    expect(g1.clue, 'a written clue').toBeTruthy();
-    expect(g1.clue!.toLowerCase(), 'the clue must not give the word away').not.toContain(g1.secret);
-    await button(page, 'hint'); await button(page, 'hint');
-    const g3 = await tw(page).game();
-    expect(g3.reveals.length).toBe(2);
-    expect(new Set(g3.reveals).size, 'two different positions').toBe(2);
+    expect(g1.hints).toBe(1); expect(g1.reveals.length).toBe(1);
+    await button(page, 'hint');
+    const g2 = await tw(page).game();
+    expect(g2.reveals.length).toBe(2); expect(new Set(g2.reveals).size, 'two different positions').toBe(2);
     await button(page, 'hint');
     expect((await tw(page).game()).message).toMatch(/No more hints/);
   });
@@ -126,7 +126,7 @@ test.describe('Tilewise (cathode spike)', () => {
     await page.screenshot({ path: 'test-results/tilewise-pullback.png' });
   });
 
-  test('zoom to a panel and get back to the original view; view buttons work', async ({ page }) => {
+  test('zoom to a panel and get back to the original view (double-click / Esc)', async ({ page }) => {
     await open(page);
     const cam = () => page.evaluate(() => { const c = (window as any).__tilewise.stage.camera.position; return { x: c.x, y: c.y, z: c.z }; });
     const start = await cam();
@@ -142,15 +142,9 @@ test.describe('Tilewise (cathode spike)', () => {
     await page.evaluate(() => (window as any).__tilewise.facePanel('rack')); await page.waitForTimeout(1100);
     await page.keyboard.press('Escape'); await page.waitForTimeout(1100);
     expect((await cam()).z).toBeCloseTo(start.z, 1);
-    // the on-screen buttons (the way back on a phone)
-    await page.click('#view-wall'); await page.waitForTimeout(1200);
-    const rules = await client(page, 'help', 172, 300);   // the rules panel is far left of the play view
-    expect(rules && rules.x > 0 && rules.x < 1280, 'the whole wall shows the rules panel').toBe(true);
-    await page.click('#view-play'); await page.waitForTimeout(1200);
-    expect((await cam()).z).toBeCloseTo(start.z, 1);
   });
 
-  test('phone: fits a 390px screen, a touch tap plays a tile, no sideways scroll', async ({ browser }) => {
+  test('phone: fits a 390px screen, a touch tap plays a tile, no sideways scroll, nothing floating over the board', async ({ browser }) => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
     const page = await ctx.newPage();
     await open(page);
@@ -158,7 +152,7 @@ test.describe('Tilewise (cathode spike)', () => {
     await page.touchscreen.tap(pt.x, pt.y); await page.waitForTimeout(200);
     expect((await tw(page).game()).cur.length).toBe(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    expect(await page.isVisible('#view-wall')).toBe(true);
+    expect(await page.locator('#views, #view-wall, #view-play').count(), 'no on-screen view buttons').toBe(0);
     expect(await page.isVisible('#hud'), 'the hint text is hidden on phones').toBe(false);
     await page.screenshot({ path: 'test-results/tilewise-phone.png' });
     await ctx.close();
@@ -309,5 +303,22 @@ test.describe('Tilewise: look', () => {
       expect(res.length).toBeGreaterThanOrEqual(2);
       for (const r of res) expect(r.got).toBe(r.want);
     });
+  });
+
+  test('phone: the Go status is only a small dot, off the board and rack', async ({ browser }) => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+    const page = await ctx.newPage();
+    await open(page, 'seed=spike&skip=1&go=sample&news=0');
+    const box = await page.locator('#gostatus').boundingBox();
+    expect(box, 'the dot is there').not.toBeNull();
+    expect(box!.width).toBeLessThanOrEqual(12); expect(box!.height).toBeLessThanOrEqual(12);
+    expect(box!.y, 'in the top corner, not over the rack').toBeLessThan(40);
+    expect(await page.locator('#gostatus').getAttribute('aria-label')).toMatch(/Go/);
+    // and on a desktop the readable chip is still there
+    await ctx.close();
+    const d = await browser.newContext({ viewport: { width: 1280, height: 720 } }); const dp = await d.newPage();
+    await open(dp, 'seed=spike&skip=1&go=sample&news=0');
+    expect((await dp.locator('#gostatus').boundingBox())!.width, 'desktop keeps the readable chip').toBeGreaterThan(80);
+    await d.close();
   });
 });

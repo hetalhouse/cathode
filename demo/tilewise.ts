@@ -83,7 +83,7 @@ const goParam = q.get('go')
 const goStatusEl = document.getElementById('gostatus')
 const goFloor = goParam === '0' ? null : createGoFloor(stage.scene, {
   floorY: FLOOR_Y, mode: goParam === 'sample' ? 'sample' : 'live', maxAnisotropy: stage.renderer.capabilities.getMaxAnisotropy(), reduceMotion,
-  onStatus: (st, text) => { if (goStatusEl) { goStatusEl.dataset.kind = st; goStatusEl.textContent = text; goStatusEl.hidden = false } },
+  onStatus: (st, text) => { if (goStatusEl) { goStatusEl.dataset.kind = st; goStatusEl.textContent = text; goStatusEl.title = text; goStatusEl.setAttribute('aria-label', text); goStatusEl.hidden = false } },
 })
 let lastT = performance.now()
 const tick = (t: number) => { const dz = backdrop.update(Math.min(0.05, (t - lastT) / 1000)); goFloor?.update(dz); lastT = t; stage.invalidate(); requestAnimationFrame(tick) }
@@ -146,8 +146,6 @@ function onAction(a: RackAction) {
   redraw()
 }
 
-document.getElementById('view-play')!.addEventListener('click', framePlay)
-document.getElementById('view-wall')!.addEventListener('click', frameAll)
 
 window.addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return
