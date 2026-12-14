@@ -104,9 +104,25 @@ test.describe('Tilewise (cathode spike)', () => {
     await page.screenshot({ path: 'test-results/tilewise-rules.png' });
     await clickRect(page, 'help', 172, 630 - 18 - 20);   // START PLAYING
     await page.waitForTimeout(1200);
-    expect(await page.evaluate(() => (window as any).__tilewise.stage.panels.get('help').minimized)).toBe(true);
+    expect(await page.evaluate(() => (window as any).__tilewise.stage.panels.get('help').minimized), 'the rules stay on the wall').toBe(false);
     await tileAt(page, 0);                               // and the game is playable from there
     expect((await tw(page).game()).cur.length).toBe(1);
     await page.screenshot({ path: 'test-results/tilewise-after-start.png' });
+  });
+
+  test('the wall is flat and fixed, and a starfield moves behind it', async ({ page }) => {
+    await open(page);
+    const wall = await page.evaluate(() => [...(window as any).__tilewise.stage.panels.values()].map((p: any) => ({ z: p.group.position.z, ry: p.group.rotation.y })));
+    expect(wall.every((p: any) => p.z === 0 && p.ry === 0), 'every panel on one vertical plane').toBe(true);
+    const z = () => page.evaluate(() => { const pts = (window as any).__tilewise.stage.scene.getObjectByName('tilewise-backdrop').children.find((c: any) => c.isPoints); return Array.from(pts.geometry.attributes.position.array.slice(0, 60)).filter((_, i) => i % 3 === 2).map(Number); });
+    const a = await z(); await page.waitForTimeout(600); const b = await z();
+    expect(b.some((v, i) => v !== a[i]), 'stars drift toward the camera').toBe(true);
+    // orbit is disabled: a drag on empty space must not move the camera sideways
+    const before = await page.evaluate(() => (window as any).__tilewise.stage.camera.position.x);
+    await page.mouse.move(40, 400); await page.mouse.down(); await page.mouse.move(200, 380, { steps: 8 }); await page.mouse.up(); await page.waitForTimeout(200);
+    expect(await page.evaluate(() => (window as any).__tilewise.stage.camera.position.x)).toBeCloseTo(before, 3);
+    await page.screenshot({ path: 'test-results/tilewise-wall.png' });
+    await page.keyboard.press('Escape'); await page.waitForTimeout(1200);
+    await page.screenshot({ path: 'test-results/tilewise-pullback.png' });
   });
 });

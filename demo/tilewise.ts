@@ -1,5 +1,7 @@
 /**
  * Tilewise spike: Scrabble tiles + Wordle feedback, hung in a CathodeStage3D — a canvas board and rack (custom surfaces) and a cathode log.
+ * The panels hang on ONE flat vertical wall (a classic layout: rules | board over rack | plays); the camera looks straight at it
+ * and only zooms (wheel, toward the cursor; Esc pulls back to the whole wall) while a starfield and scrolling grids move behind.
  * Query: ?skip=1 skips the rules panel · ?curv=<-45..45> bend (default -18, concave) · ?seed=<text> fixed puzzle (default: today's) · ?decoys=<n> extra rack tiles (default 5)
  * Type letters / Backspace / Enter, or tap the rack. After a game, Enter (or NEW) starts a fresh puzzle.
  */
@@ -12,7 +14,8 @@ import { addLetter, addTile, clear, curWord, hint, newGame, play, shuffleRack, u
 import type { Game } from './tilewise/game'
 import { boardContent } from './tilewise/board'
 import { BOARD_H } from './tilewise/board'
-import { HELP_W, helpContent } from './tilewise/help'
+import { createBackdrop } from './tilewise/backdrop'
+import { HELP_H, helpContent } from './tilewise/help'
 import { RACK_W, rackContent } from './tilewise/rack'
 import type { RackAction } from './tilewise/rack'
 
@@ -32,23 +35,38 @@ const log = logContent({ width: RACK_W, height: 300, entries, theme: 'phosphor',
 
 const stage = new CathodeStage3D({
   container: document.getElementById('stage')!,
-  controls: (camera, el) => new OrbitControls(camera, el) as unknown as StageControls,
+  controls: (camera, el) => {
+    const c = new OrbitControls(camera, el)
+    c.enableRotate = false; c.enablePan = false          // the wall is fixed: no orbiting, no panning — just zoom in and pull back
+    c.zoomToCursor = true; c.minDistance = 1.3; c.maxDistance = 12; c.zoomSpeed = 0.8
+    return c as unknown as StageControls
+  },
   cameraPosition: [0, 0, 5.2],
   barStyle: 'cockpit',
   displayMenu: true,
   onPanelActivate: (id) => { const pose = stage.facingPose(id); if (pose) void stage.flyTo(pose) },
 })
 const look = { curvature }
-const BOARD_Y = 0.35          // world units; panels are 360 px per unit, so the rack hangs just under the board
+const BOARD_Y = 0.35          // world units; panels are 360 px per unit
+// one flat wall, z = 0, no rotation:   [ rules ] [ board ] [ plays ]      rack hangs centred under the board
+const COL = RACK_W / 360 + 0.14                       // column pitch: a panel's width + a gap
+const boardTop = BOARD_Y + BOARD_H / 720
 stage.addPanel({ id: 'board', title: 'Tilewise', content: board, position: [0, BOARD_Y, 0], look, controls: ['minimize'] })
-stage.addPanel({ id: 'help', title: 'How to win', content: help, position: [-(HELP_W / 360 / 2 + 0.5 + 0.12), BOARD_Y + 0.05, 0], look, controls: ['minimize'] })
+stage.addPanel({ id: 'help', title: 'How to win', content: help, position: [-COL, boardTop - HELP_H / 720, 0], look, controls: ['minimize'] })
 stage.addPanel({ id: 'rack', title: 'Rack', content: rack, position: [0, BOARD_Y - BOARD_H / 720 - 0.1 - rack.height / 720, 0], look, controls: ['minimize'] })
-stage.addPanel({ id: 'log', title: 'Plays', content: log, position: stage.freeSpot({ w: RACK_W, h: 300 }, { near: 'board', prefer: 'right' }).position, look, controls: ['minimize'] })
+stage.addPanel({ id: 'log', title: 'Plays', content: log, position: [COL, boardTop - 300 / 720, 0], look, controls: ['minimize'] })
+
+// the moving world behind the wall; it keeps the stage repainting, so it pauses with the tab and eases off for reduced-motion
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
+const backdrop = createBackdrop(stage.scene, { reduceMotion })
+let lastT = performance.now()
+const tick = (t: number) => { backdrop.update(Math.min(0.05, (t - lastT) / 1000)); lastT = t; stage.invalidate(); requestAnimationFrame(tick) }
+requestAnimationFrame(tick)
 
 const framePlay = () => { const p = stage.framePose(['board', 'rack'], { margin: 0.14 }); if (p) void stage.flyTo(p, 700) }
 const frameAll = () => { const p = stage.framePose(undefined, { margin: 0.1 }); if (p) void stage.flyTo(p, 900) }
 const skip = q.get('skip') === '1'
-function startPlaying() { stage.setPanelMinimized('help', true); framePlay() }
+function startPlaying() { framePlay() }      // the rules stay on the wall, just out of frame; Esc pulls back to see them again
 if (skip) startPlaying()
 else { const pose = stage.facingPose('help', { margin: 0.1 }); if (pose) void stage.flyTo(pose, 700) }   // open on the rules; START flies to the game
 
@@ -61,6 +79,8 @@ function doPlay() {
     plays++
     entries = [...entries, { ts: plays, level: game.won ? 'success' : game.over ? 'error' : 'info', text: `${gu.word.toUpperCase()}  +${gu.pts}   ${gu.res.map((r) => (r === 'hit' ? '■' : r === 'near' ? '◧' : '□')).join('')}` }]
     log.update({ entries })
+    backdrop.pulse()
+    if (game.won) { backdrop.warp(true); setTimeout(() => backdrop.warp(false), 3200) }
     if (game.over) setTimeout(frameAll, 1400)
   }
   redraw()
@@ -68,7 +88,7 @@ function doPlay() {
 function newPuzzle() {
   seedSource = `${Date.now()}-${Math.random()}`
   game = newGame(seedSource, decoys); entries = []; plays = 0; log.update({ entries })
-  redraw(); framePlay()
+  backdrop.warp(false); redraw(); framePlay()
 }
 function onAction(a: RackAction) {
   if (a.type === 'tile') addTile(game, a.id)
@@ -82,12 +102,13 @@ function onAction(a: RackAction) {
 
 window.addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return
-  if (e.key === 'Enter') { e.preventDefault(); doPlay() }
+  if (e.key === 'Escape') frameAll()
+  else if (e.key === 'Enter') { e.preventDefault(); doPlay() }
   else if (e.key === 'Backspace') { undo(game); redraw() }
   else if (/^[a-z]$/i.test(e.key) && !game.over) { addLetter(game, e.key.toLowerCase()); redraw() }
 })
 
 // exposed for the spec
 ;(window as unknown as Record<string, unknown>).__tilewise = {
-  stage, get game() { return game }, onAction, doPlay, newPuzzle, curWord: () => curWord(game),
+  stage, backdrop, get game() { return game }, onAction, doPlay, newPuzzle, curWord: () => curWord(game),
 }
