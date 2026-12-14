@@ -41,6 +41,8 @@ function puzzleFrom(c: Candidate | undefined) { story = c ? c.story : -1; return
 let game: Game = puzzleFrom(undefined)
 let entries: LogEntry[] = []
 let plays = 0
+let round = 1
+const WIN_MS = Number(q.get('winms') ?? 3600)      // how long the win warp plays before the next puzzle starts
 
 const board = boardContent(() => game)
 const rack = rackContent(() => game, onAction)
@@ -51,7 +53,7 @@ LOG_THEME_COLORS.synthwave = {
   bg: '#120826', text: '#f2e9ff', border: '#4a2b86', accent: '#ff5ccb', rowAlt: 'rgba(255,92,203,0.05)',
   levelInfo: '#b79bff', levelWarn: '#f5b83d', levelError: '#ff8fb0', levelDebug: '#7d6aa8', levelSuccess: '#7dffc4', timestamp: '#8c78c0',
 }
-const log = logContent({ width: RACK_W, height: 300, entries, theme: 'synthwave' as 'phosphor', formatTs: (ts) => `#${ts}` })
+const log = logContent({ width: RACK_W, height: 300, entries, theme: 'synthwave' as 'phosphor', formatTs: (ts) => (typeof ts === 'number' ? `#${ts}` : String(ts)) })
 
 const stage = new CathodeStage3D({
   container: document.getElementById('stage')!,
@@ -121,18 +123,20 @@ function doPlay() {
     entries = [...entries, { ts: plays, level: game.won ? 'success' : game.over ? 'error' : 'info', text: `${gu.word.toUpperCase()}  +${gu.pts}   ${gu.res.map((r) => (r === 'hit' ? '■' : r === 'near' ? '◧' : '□')).join('')}` }]
     log.update({ entries })
     backdrop.pulse()
-    if (game.won) { backdrop.warp(true); setTimeout(() => backdrop.warp(false), 3200) }
+    // a win: fly forward through the stars while the result is on screen, then settle and roll into the next puzzle (unless NEW was pressed first)
+    if (game.won) { const won = game; backdrop.warp(true); setTimeout(() => { backdrop.warp(false); if (game === won) newPuzzle() }, WIN_MS) }
     if (game.over && story >= 0) {
       entries = [...entries, { ts: plays, level: 'info', text: `${game.secret.toUpperCase()} — ${stories[story]}` }]
       log.update({ entries })
     }
-    if (game.over) setTimeout(frameAll, 1400)
+    if (game.over && !game.won) { const lost = game; setTimeout(() => { if (game === lost) framePlay() }, 1400) }   // a loss: back to Play View, the answer stays up until NEW
   }
   redraw()
 }
 function newPuzzle() {
   seedSource = `${Date.now()}-${Math.random()}`
-  game = puzzleFrom(pool.length ? pool[poolAt++ % pool.length] : undefined); entries = []; plays = 0; log.update({ entries })
+  game = puzzleFrom(pool.length ? pool[poolAt++ % pool.length] : undefined); round++; plays = 0
+  entries = [...entries, { ts: '··', level: 'debug', text: `—— round ${round} ——` }]; log.update({ entries })     // the log keeps earlier rounds (and the headline reveal)
   backdrop.warp(false); redraw(); framePlay()
 }
 function onAction(a: RackAction) {
@@ -146,8 +150,37 @@ function onAction(a: RackAction) {
 }
 
 
+// ── the menu (top right): Play view · Whole wall · Rules · New puzzle · Restart game ─────────────────────
+const menuBtn = document.getElementById('menu-btn') as HTMLButtonElement
+const menuList = document.getElementById('menu-list') as HTMLElement
+const menuItems = () => [...menuList.querySelectorAll<HTMLButtonElement>('button')]
+function setMenu(open: boolean, focusBack = false) {
+  menuList.hidden = !open; menuBtn.setAttribute('aria-expanded', String(open))
+  if (open) menuItems()[0]?.focus(); else if (focusBack) menuBtn.focus()
+}
+function showRules() { faced = null; const p = stage.facingPose('help', { margin: 0.1 }); if (p) void stage.flyTo(p, 800) }
+/** a clean slate: round 1, an empty plays log, and (with headlines) the day's first puzzle word again */
+function restartGame() { entries = []; round = 0; poolAt = 0; newPuzzle() }
+const MENU: Record<string, () => void> = { play: framePlay, wall: frameAll, rules: showRules, new: newPuzzle, restart: restartGame }
+menuBtn.addEventListener('click', () => setMenu(menuList.hidden))
+menuList.addEventListener('click', (e) => {
+  const act = (e.target as Element).closest<HTMLElement>('[data-act]')?.dataset.act
+  if (act) { setMenu(false, true); MENU[act]?.() }
+})
+document.addEventListener('pointerdown', (e) => { if (!menuList.hidden && !(e.target as Element).closest('#menu')) setMenu(false) }, true)
+
 window.addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return
+  // keys that land on the menu belong to the menu (Enter on an item must not also play the word); Esc closes it, arrows move through it
+  if ((e.target as Element | null)?.closest?.('#menu')) {
+    if (e.key === 'Escape') { setMenu(false, true); e.preventDefault() }
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      const items = menuItems(), i = items.indexOf(document.activeElement as HTMLButtonElement); e.preventDefault()
+      if (!menuList.hidden) items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus()
+    }
+    return
+  }
+  if (e.key === 'Escape' && !menuList.hidden) { setMenu(false); return }
   if (e.key === 'Escape') { if (faced) goBack(); else frameAll() }
   else if (e.key === 'Enter') { e.preventDefault(); doPlay() }
   else if (e.key === 'Backspace') { undo(game); redraw() }
@@ -172,5 +205,5 @@ if (useNews) void loadNews()
 
 // exposed for the spec
 ;(window as unknown as Record<string, unknown>).__tilewise = {
-  stage, backdrop, rules: { scoreWord, VALID, newGame }, onControl, facePanel, goBack, get faced() { return faced }, get game() { return game }, onAction, doPlay, newPuzzle, curWord: () => curWord(game), get story() { return story }, get stories() { return stories }, get pool() { return pool }, get newsStatus() { return newsStatus },
+  stage, backdrop, menu: MENU, get entries() { return entries }, get round() { return round }, get warping() { return (backdrop as unknown as { warping?: boolean }).warping }, rules: { scoreWord, VALID, newGame }, onControl, facePanel, goBack, get faced() { return faced }, get game() { return game }, onAction, doPlay, newPuzzle, curWord: () => curWord(game), get story() { return story }, get stories() { return stories }, get pool() { return pool }, get newsStatus() { return newsStatus },
 }
