@@ -4,7 +4,7 @@ import { surfaceContent } from '../../src/panelContent'
 import type { PanelContent } from '../../src/panelContent'
 import { C, FONT, clearTo, drawTile, rrect } from './paint'
 
-export const HELP_W = 344, HELP_H = 630
+export const HELP_W = 344, HELP_H = 668
 const P = 18
 const START = { x: P, y: HELP_H - P - 40, w: HELP_W - 2 * P, h: 40 }
 
@@ -26,7 +26,7 @@ export function helpContent(onStart: () => void): PanelContent {
 
       ctx.fillStyle = C.text; ctx.font = `800 24px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.fillText('How to win', P, y + 22); y += 38
       heading('THE GOAL')
-      para('A secret 5-letter word is hiding in your rack. The rack holds its five letters plus a few extras that are NOT in it. Find the word in 6 plays.')
+      para('A secret 5-letter word is hiding in your rack, and in today’s news: it is the blank in one of the headlines under IN THE NEWS. The rack holds its five letters plus a few extras that are NOT in it. Find the word in 6 plays.')
       heading('EACH PLAY')
       para('Tap tiles (or type) to spell any real 5-letter word from the rack, then press PLAY. Every tile of your word comes back coloured:')
       const row: [string, 'hit' | 'near' | 'miss', string][] = [['S', 'hit', 'right letter, right spot'], ['T', 'near', 'in the word, wrong spot'], ['Z', 'miss', 'not in the word']]

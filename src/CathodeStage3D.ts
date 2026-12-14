@@ -135,6 +135,12 @@ export interface PanelOptions {
   position?: [number, number, number]
   rotationY?: number
   look?: Partial<SurfaceLook>
+  /**
+   * A hairline frame around the WHOLE panel (title bar + body), like a monitor's bezel: `true` uses the bar's rule colour (brighter when the panel
+   * is focused), a CSS colour string fixes it. Drawn as a flat rectangle, not in the body's texture, so it stays square under any curvature —
+   * a bulging (convex) picture sits INSIDE it, as on a real CRT. Default off.
+   */
+  border?: boolean | string
   glow?: boolean
   /** default true; a hidden panel isn't drawn, picked or painted */
   visible?: boolean
@@ -173,6 +179,7 @@ export interface StagePick {
 /** a side or corner of a resizable panel: n / s / e / w, and the four corners */
 export type ResizeEdge = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw'
 const BAR_PX = 26
+const BORDER_PX = 2          // the panel frame's thickness, in the panel's logical px
 // the edge zones: an EDGE_PX strip along each side (wider for a finger), CORNER_PX squares at the corners
 const EDGE_PX = 5, EDGE_PX_TOUCH = 14, CORNER_PX = 14, CORNER_PX_TOUCH = 24
 const EDGE_CURSOR: Record<ResizeEdge, string> = { n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize', nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize' }
@@ -210,6 +217,8 @@ export class Panel3D {
   /** the corner grip (only on a resizable panel) */
   get grip(): THREE.Mesh | null { return this._grip }
   private _minimized = false
+  private frame: THREE.Group | null = null
+  private frameColor: string | null = null   // a fixed colour, or null = follow the bar's rule colour
   private _maximized = false
   private hoverControl: PanelControl | null = null
   private hoverAction: string | null = null
@@ -241,6 +250,7 @@ export class Panel3D {
     )
     this.bar.position.y = h / 2 + bh / 2
     this.group.add(this.body, this.bar)
+    if (o.border) this.buildFrame(typeof o.border === 'string' ? o.border : null)
     this.body.userData.panel = this
     this.bar.userData.panel  = this
 
@@ -310,6 +320,7 @@ export class Panel3D {
     this.bar.geometry.dispose();  this.bar.geometry  = new THREE.PlaneGeometry(w / ppu, bh)
     this.bar.position.y = h / ppu / 2 + bh / 2
     this.placeGrip()
+    this.layoutFrame()
     this.dirty = true; this.barDirty = true
     this.stage.invalidate()
     return true
@@ -317,6 +328,41 @@ export class Panel3D {
 
   get minimized(): boolean { return this._minimized }
   get maximized(): boolean { return this._maximized }
+
+  /** four thin strips around bar + body. Not pickable (raycast disabled), so the resize edges and title-bar controls under them still work. */
+  private buildFrame(color: string | null) {
+    this.frameColor = color
+    const g = new THREE.Group()
+    const unit = new THREE.PlaneGeometry(1, 1)
+    for (let i = 0; i < 4; i++) {
+      const m = new THREE.Mesh(unit, new THREE.MeshBasicMaterial({ color: color ?? '#2f6b4c', toneMapped: false, depthWrite: false }))
+      m.raycast = () => {}
+      m.position.z = 0.002
+      g.add(m)
+    }
+    this.frame = g
+    this.group.add(g)
+    this.layoutFrame()
+  }
+  /** size + place the strips: around the bar alone while minimized, bar + body otherwise */
+  private layoutFrame() {
+    if (!this.frame) return
+    const ppu = this.stage.pxPerUnit
+    const w = this.content.width / ppu, h = this.content.height / ppu, bh = BAR_PX / ppu, t = BORDER_PX / ppu
+    const top = h / 2 + bh, bottom = this._minimized ? h / 2 : -h / 2
+    const midY = (top + bottom) / 2, tall = top - bottom
+    const [a, b, c, d] = this.frame.children as THREE.Mesh[]
+    a.scale.set(w, t, 1);            a.position.set(0, top - t / 2, 0.002)        // top
+    b.scale.set(w, t, 1);            b.position.set(0, bottom + t / 2, 0.002)     // bottom
+    c.scale.set(t, tall - 2 * t, 1); c.position.set(-w / 2 + t / 2, midY, 0.002)  // left
+    d.scale.set(t, tall - 2 * t, 1); d.position.set(w / 2 - t / 2, midY, 0.002)   // right
+  }
+  /** follow the bar's rule colour (so a focused panel's frame lights up with its bar) unless a fixed colour was given */
+  private paintFrame(focused: boolean) {
+    if (!this.frame || this.frameColor) return
+    const bc = this.stage.barColors
+    for (const m of this.frame.children as THREE.Mesh[]) (m.material as THREE.MeshBasicMaterial).color.set(focused ? bc.lineFocused : bc.line)
+  }
 
   /**
    * Collapse to the title bar (the body is hidden and no longer picked) / expand. Prefer stage.setPanelMinimized(),
@@ -327,6 +373,7 @@ export class Panel3D {
     this._minimized = v
     this.body.visible = !v
     if (this.grip) this.grip.visible = !v
+    this.layoutFrame()
     this.invalidateBar()                // the control's glyph changes
     if (!v) this.invalidate()           // repaint what changed while it was collapsed
   }
@@ -460,6 +507,7 @@ export class Panel3D {
     const ctx = c.getContext('2d')!
     ctx.setTransform(d, 0, 0, d, 0, 0)
     const focused = this.stage.focusedId === this.id
+    this.paintFrame(focused)
     const bc = this.stage.barColors, cockpit = this.stage.barStyle === 'cockpit'
     ctx.fillStyle = focused ? bc.bgFocused : bc.bg
     ctx.fillRect(0, 0, W, H)
@@ -549,6 +597,7 @@ export class Panel3D {
     this.body.geometry.dispose()
     this.bar.geometry.dispose()
     ;(this.bar.material as THREE.Material).dispose()
+    if (this.frame) { (this.frame.children[0] as THREE.Mesh).geometry.dispose(); for (const m of this.frame.children as THREE.Mesh[]) (m.material as THREE.Material).dispose() }
     this.barTexture.dispose()
     if (this.grip) { this.grip.geometry.dispose(); const m = this.grip.material as THREE.MeshBasicMaterial; m.map?.dispose(); m.dispose() }
     this.content.dispose?.()

@@ -29,11 +29,11 @@ const BTN = { play: 0, undo: 1, clear: 2, shuffle: 3, hint: 4 } as const;
 const button = (page: Page, b: keyof typeof BTN) => clickRect(page, 'rack', 16 + BTN[b] * 63.6 + 28.8, 150 + 18);
 
 test.describe('Tilewise (cathode spike)', () => {
-  test('four panels render in one GL-clean scene', async ({ page }) => {
+  test('five panels render in one GL-clean scene', async ({ page }) => {
     const watch = collectConsoleErrors(page);
     await open(page);
     expect((await page.locator('canvas').first().screenshot()).length, 'stage looks blank').toBeGreaterThan(8000);
-    expect(await page.evaluate(() => (window as any).__tilewise.stage.panels.size)).toBe(4);
+    expect(await page.evaluate(() => (window as any).__tilewise.stage.panels.size)).toBe(5);
     await page.screenshot({ path: 'test-results/tilewise-opening.png' });
     expect(watch.entries, JSON.stringify(watch.entries)).toEqual([]);
   });
@@ -179,5 +179,99 @@ test.describe('Tilewise (cathode spike)', () => {
     expect(await mini('board')).toBe(true);
     expect(await z(), 'back to the previous view').toBeCloseTo(start, 1);
     await tl('onControl', 'board', 'minimize'); expect(await mini('board')).toBe(false);
+  });
+});
+
+// ── today's news → today's words, convex by default, framed panels ───────────────────────────────────────────────────────────────────────────
+const FEED = {
+  news: [
+    { story: '<b><a href="/wiki/Alpha">Explosions</a></b> at an explosives plant in Serbia  kill at least 14 people.' },
+    { story: '<a href="/wiki/Chess">Chess</a> player Javokhir Sindarov defeats Gukesh to win the World Chess Championship.' },
+    { story: 'Gadi Eisenkot becomes the prime minister of Israel after a general election.' },
+  ],
+};
+async function openNews(page: Page, qs = 'skip=1&news=1') {
+  await page.route('https://en.wikipedia.org/api/rest_v1/feed/featured/**', (r) => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(FEED) }));
+  await page.goto('/tilewise.html?' + qs);
+  await page.waitForFunction(() => !!(window as any).__tilewise);
+  await page.waitForFunction(() => (window as any).__tilewise.stories.length > 0 || /Couldn/.test((window as any).__tilewise.newsStatus), null, { timeout: 8000 });
+}
+
+test.describe('Tilewise: words from today\'s news', () => {
+  test('the secret word is a real word taken from a headline, and the panel knows which one', async ({ page }) => {
+    await openNews(page);
+    const s = await page.evaluate(() => { const t = (window as any).__tilewise; return { secret: t.game.secret, story: t.story, stories: t.stories, pool: t.pool.map((c: any) => c.word) }; });
+    expect(s.stories).toHaveLength(3);
+    expect(s.stories[0], 'HTML stripped and double spaces collapsed').toBe('Explosions at an explosives plant in Serbia kill at least 14 people.');
+    expect(s.story).toBeGreaterThanOrEqual(0);
+    expect(s.stories[s.story].toLowerCase(), 'the secret really is in that headline').toMatch(new RegExp(`\\b${s.secret}\\b`));
+    expect(s.pool).toContain(s.secret);
+    expect(s.secret).toMatch(/^[a-z]{5}$/);
+    expect(s.pool, 'function words never become the answer').not.toContain('least');
+  });
+
+  test('the rack holds the secret word\'s letters', async ({ page }) => {
+    await openNews(page);
+    const ok = await page.evaluate(() => { const g = (window as any).__tilewise.game; const have = g.rack.map((t: any) => t.ch); return [...g.secret].every((c: string) => { const i = have.indexOf(c); if (i < 0) return false; have.splice(i, 1); return true; }); });
+    expect(ok).toBe(true);
+  });
+
+  test('NEW cycles through the day\'s other headline words', async ({ page }) => {
+    await openNews(page);
+    const first = await page.evaluate(() => (window as any).__tilewise.game.secret);
+    const seen = new Set<string>([first]);
+    for (let i = 0; i < 4; i++) { await page.evaluate(() => (window as any).__tilewise.newPuzzle()); seen.add(await page.evaluate(() => (window as any).__tilewise.game.secret)); }
+    const pool = await page.evaluate(() => (window as any).__tilewise.pool.map((c: any) => c.word));
+    expect(seen.size).toBeGreaterThan(1);
+    for (const w of seen) expect(pool).toContain(w);
+  });
+
+  test('when the headlines cannot be fetched the game still works (word-list fallback)', async ({ page }) => {
+    await page.route('https://en.wikipedia.org/api/rest_v1/feed/featured/**', (r) => r.abort());
+    await page.goto('/tilewise.html?skip=1&news=1');
+    await page.waitForFunction(() => /Couldn/.test((window as any).__tilewise?.newsStatus ?? ''), null, { timeout: 8000 });
+    const s = await page.evaluate(() => { const t = (window as any).__tilewise; return { story: t.story, secret: t.game.secret, stories: t.stories.length }; });
+    expect(s.story).toBe(-1);
+    expect(s.stories).toBe(0);
+    expect(s.secret).toMatch(/^[a-z]{5}$/);
+  });
+
+  test('a fixed ?seed= puzzle never touches the network', async ({ page }) => {
+    let hits = 0;
+    await page.route('https://en.wikipedia.org/**', (r) => { hits++; return r.abort(); });
+    await open(page);
+    expect(hits).toBe(0);
+    expect(await page.evaluate(() => (window as any).__tilewise.story)).toBe(-1);
+  });
+
+  test('a puzzle started before the feed answers is not yanked away mid-play', async ({ page }) => {
+    await page.route('https://en.wikipedia.org/api/rest_v1/feed/featured/**', async (r) => { await new Promise((res) => setTimeout(res, 1500)); await r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(FEED) }); });
+    await page.goto('/tilewise.html?skip=1&news=1');
+    await page.waitForFunction(() => !!(window as any).__tilewise);
+    const secret = await page.evaluate(() => { const t = (window as any).__tilewise; t.onAction({ type: 'tile', id: t.game.rack[0].id }); return t.game.secret; });
+    await page.waitForFunction(() => (window as any).__tilewise.stories.length > 0, null, { timeout: 8000 });
+    expect(await page.evaluate(() => (window as any).__tilewise.game.secret), 'tile already picked: keep this puzzle').toBe(secret);
+  });
+});
+
+test.describe('Tilewise: look', () => {
+  test('the default look is convex (a bulging CRT), and ?curv= still overrides it', async ({ page }) => {
+    await open(page, 'seed=spike&skip=1');
+    const cur = await page.evaluate(() => [...(window as any).__tilewise.stage.panels.values()].map((p: any) => p.display.curvature));
+    expect(cur).toHaveLength(5);
+    expect(cur.every((c: number) => c > 0), JSON.stringify(cur)).toBe(true);
+    await open(page, 'seed=spike&skip=1&curv=-12');
+    expect(await page.evaluate(() => (window as any).__tilewise.stage.panels.get('board').display.curvature)).toBe(-12);
+  });
+
+  test('every panel has a border frame around bar + body, and it stays through folding', async ({ page }) => {
+    await open(page, 'seed=spike&skip=1');
+    const frames = () => page.evaluate(() => [...(window as any).__tilewise.stage.panels.values()].map((p: any) => ({ has: !!p.frame, h: p.frame ? p.frame.children[2].scale.y : 0 })));
+    const before = await frames();
+    expect(before.every((f: any) => f.has)).toBe(true);
+    await page.evaluate(() => (window as any).__tilewise.onControl('board', 'minimize'));
+    const after = await frames();
+    const board = (await page.evaluate(() => [...(window as any).__tilewise.stage.panels.keys()])).indexOf('board');
+    expect(after[board].h, 'a folded panel is framed around just its bar').toBeLessThan(before[board].h / 4);
   });
 });
