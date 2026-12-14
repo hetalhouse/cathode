@@ -12,7 +12,7 @@ import type { StageControls } from '../src/CathodeStage3D'
 import { logContent } from '../src/panelContent'
 import { LOG_THEME_COLORS } from '../src/CanvasLog'
 import type { LogEntry } from '../src/CanvasLog'
-import { ANSWERS, VALID, scoreWord, addLetter, addTile, clear, curWord, hint, newGame, play, rngFrom, shuffleRack, shuffled, undo } from './tilewise/game'
+import { ANSWERS, VALID, difficulty, scoreWord, addLetter, addTile, clear, curWord, hint, newGame, play, rngFrom, shuffleRack, shuffled, undo } from './tilewise/game'
 import type { Game } from './tilewise/game'
 import { boardContent } from './tilewise/board'
 import { BOARD_H } from './tilewise/board'
@@ -22,6 +22,7 @@ import { NEWS_H, newsContent } from './tilewise/newsPanel'
 import { candidates, fetchHeadlines, headlineHint } from './tilewise/news'
 import type { Candidate } from './tilewise/news'
 import { RACK_W, rackContent } from './tilewise/rack'
+import { SCORE_H, scoreContent } from './tilewise/scorePanel'
 import type { RackAction } from './tilewise/rack'
 
 const q = new URLSearchParams(location.search)
@@ -37,21 +38,22 @@ let pool: Candidate[] = []
 let poolAt = 0
 let story = -1                                   // which headline the current secret came from (-1: the word list)
 let newsStatus = useNews ? 'Loading today’s headlines…' : 'Headlines are off for this fixed puzzle (?seed= / ?news=0).'
+let round = 1                                       // the level of a puzzle is round − 1 (rounds get harder)
 function puzzleFrom(c: Candidate | undefined) {
   story = c ? c.story : -1
-  const g = newGame(seedSource, decoys, c?.word)
+  const g = newGame(seedSource, decoys, c?.word, Math.max(0, round - 1))      // each round is harder: level = round − 1
   // a headline puzzle's free hint is the headline itself, word blanked: it maps to the story, where a dictionary clue could mean another sense of the word
-  if (c && stories[c.story]) g.clue = headlineHint(stories[c.story], c.word) || g.clue
+  if (c && stories[c.story] && g.level < 3) g.clue = headlineHint(stories[c.story], c.word) || g.clue      // later rounds shrink the free hint (see difficulty())
   return g
 }
 let game: Game = puzzleFrom(undefined)
 let entries: LogEntry[] = []
 let plays = 0
-let round = 1
 let banked = 0                                      // points from finished rounds (the menu shows this + the round in progress)
 const WIN_MS = Number(q.get('winms') ?? 3600)      // how long the win warp plays before the next puzzle starts
 
 const board = boardContent(() => game)
+const scorePanel = scoreContent(() => ({ score: game.score, total: banked + game.score, round, play: game.guesses.length + (game.over ? 0 : 1), maxPlays: game.maxPlays, hints: game.hints, maxHints: game.maxHints, hintCost: game.hintCost, rackSize: game.rack.length, over: game.over, won: game.won }))
 const rack = rackContent(() => game, onAction)
 const help = helpContent(() => startPlaying())
 const news = newsContent(() => ({ stories, story, secret: game.secret, over: game.over, won: game.won, status: newsStatus }))
@@ -87,11 +89,19 @@ const BOARD_Y = 0.35          // world units; panels are 360 px per unit
 // one flat wall, z = 0, no rotation:   [ rules ] [ board ] [ plays ]      rack hangs centred under the board
 const COL = RACK_W / 360 + 0.14                       // column pitch: a panel's width + a gap
 const boardTop = BOARD_Y + BOARD_H / 720
+// the score strip sits right above the board, so the score is always in the Play View
+stage.addPanel({ id: 'score', title: 'Score', content: scorePanel, position: [0, boardTop + 28 / 360 + 0.08 + SCORE_H / 720, 0], look, border: FRAME, controls: ['maximize'] })
 stage.addPanel({ id: 'board', title: 'Tilewise', content: board, position: [0, BOARD_Y, 0], look, border: FRAME, controls: ['maximize'] })
 stage.addPanel({ id: 'help', title: 'How to win', content: help, position: [-COL, boardTop - HELP_H / 720, 0], look, border: FRAME, controls: ['maximize'] })
 stage.addPanel({ id: 'rack', title: 'Rack', content: rack, position: [0, BOARD_Y - BOARD_H / 720 - 0.1 - rack.height / 720, 0], look, border: FRAME, controls: ['maximize'] })
 stage.addPanel({ id: 'log', title: 'Plays', content: log, position: [COL, boardTop - 300 / 720, 0], look, border: FRAME, controls: ['maximize'] })
 stage.addPanel({ id: 'news', title: 'In the news', content: news, position: [COL, boardTop - 300 / 360 - 0.1 - NEWS_H / 720, 0], look, border: FRAME, controls: ['maximize'] })
+
+// Panels are pinned on a phone / any touch-first screen: a finger sliding over a title bar must not shove a panel out of place (zoom, □ and the menu still work).
+// A desktop mouse can still drag them. Follows the screen live (rotating a device, resizing a window).
+const lockQuery = matchMedia('(max-width: 720px), (pointer: coarse)')
+const lockPanels = () => stage.panels.forEach((p) => { p.movable = !lockQuery.matches })
+lockPanels(); lockQuery.addEventListener('change', lockPanels)
 
 // the moving world behind the wall; it keeps the stage repainting, so it pauses with the tab and eases off for reduced-motion
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -113,7 +123,7 @@ function onControl(id: string, control: string) {
   if (control === 'maximize') facePanel(id)
 }
 function goBack() { if (!faced) return; const b = faced.back; faced = null; void stage.flyTo(b, 700) }
-const framePlay = () => { faced = null; const p = stage.framePose(['board', 'rack'], { margin: 0.14 }); if (p) void stage.flyTo(p, 700) }
+const framePlay = () => { faced = null; const p = stage.framePose(['score', 'board', 'rack'], { margin: 0.14 }); if (p) void stage.flyTo(p, 700) }
 const frameAll = () => { faced = null; const p = stage.framePose(undefined, { margin: 0.1 }); if (p) void stage.flyTo(p, 900) }
 const skip = q.get('skip') === '1'
 function startPlaying() { framePlay() }      // the rules stay on the wall, just out of frame; Esc pulls back to see them again
@@ -123,7 +133,8 @@ else { const pose = stage.facingPose('help', { margin: 0.1 }); if (pose) void st
 const scoreNow = document.getElementById('score-now')!, scoreMeta = document.getElementById('score-meta')!
 function updateScore() {
   scoreNow.textContent = String(game.score)
-  scoreMeta.textContent = `Total ${banked + game.score} · Round ${round} · Play ${Math.min(game.guesses.length + (game.over ? 0 : 1), 6)} of 6`
+  scoreMeta.textContent = `Total ${banked + game.score} · Round ${round} · Play ${Math.min(game.guesses.length + (game.over ? 0 : 1), game.maxPlays)} of ${game.maxPlays}`
+  scorePanel.redraw()
 }
 function redraw() { board.redraw(); rack.redraw(); news.redraw(); updateScore() }
 
@@ -132,7 +143,8 @@ function doPlay() {
   const gu = play(game, performance.now())
   if (gu) {
     plays++
-    entries = [...entries, { ts: plays, level: game.won ? 'success' : game.over ? 'error' : 'info', text: `${gu.word.toUpperCase()}  +${gu.pts}   ${gu.res.map((r) => (r === 'hit' ? '■' : r === 'near' ? '◧' : '□')).join('')}` }]
+    const probe = gu.pts === 0 && !VALID.has(gu.word)
+    entries = [...entries, { ts: plays, level: game.won ? 'success' : game.over ? 'error' : probe ? 'warn' : 'info', text: `${gu.word.toUpperCase()}  ${probe ? 'probe  0' : '+' + gu.pts}   ${gu.res.map((r) => (r === 'hit' ? '■' : r === 'near' ? '◧' : '□')).join('')}` }]
     log.update({ entries })
     backdrop.pulse()
     // a win: fly forward through the stars while the result is on screen, then settle. Desktop rolls into the next puzzle by itself; a phone flies to the Plays + In the news panels (which headline was it?) and offers Play again
@@ -162,7 +174,8 @@ function newPuzzle(bank = true) {
   playAgain.hidden = true
   seedSource = `${Date.now()}-${Math.random()}`
   if (bank) banked += game.score
-  game = puzzleFrom(pool.length ? pool[poolAt++ % pool.length] : undefined); round++; plays = 0
+  round++; plays = 0
+  game = puzzleFrom(pool.length ? pool[poolAt++ % pool.length] : undefined)
   entries = [...entries, { ts: '··', level: 'debug', text: `—— round ${round} ——` }]; log.update({ entries })     // the log keeps earlier rounds (and the headline reveal)
   backdrop.warp(false); redraw(); framePlay()
 }
@@ -171,7 +184,10 @@ function onAction(a: RackAction) {
   else if (a.name === 'play') return doPlay()
   else if (a.name === 'undo') undo(game)
   else if (a.name === 'clear') clear(game)
-  else if (a.name === 'hint') hint(game)
+  else if (a.name === 'hint') {
+    const h = hint(game)
+    if (h) { entries = [...entries, { ts: 'hint', level: 'warn', text: `HINT  letter ${h.pos + 1} is ${h.letter.toUpperCase()}   −${h.cost}` }]; log.update({ entries }) }
+  }
   else shuffleRack(game)
   redraw()
 }
@@ -188,7 +204,8 @@ function setMenu(open: boolean, focusBack = false) {
 function showRules() { faced = null; const p = stage.facingPose('help', { margin: 0.1 }); if (p) void stage.flyTo(p, 800) }
 /** a clean slate: round 1, an empty plays log, and (with headlines) the day's first puzzle word again */
 function restartGame() { entries = []; round = 0; poolAt = 0; banked = 0; newPuzzle(false) }
-const MENU: Record<string, () => void> = { play: framePlay, wall: frameAll, rules: showRules, new: () => newPuzzle(), restart: restartGame }
+function showPanel(id: string) { faced = null; const p = stage.facingPose(id, { margin: 0.08 }); if (p) void stage.flyTo(p, 800) }
+const MENU: Record<string, () => void> = { play: framePlay, wall: frameAll, rules: showRules, plays: () => showPanel('log'), score: () => showPanel('score'), news: () => showPanel('news'), new: () => newPuzzle(), restart: restartGame }
 menuBtn.addEventListener('click', () => setMenu(menuList.hidden))
 menuList.addEventListener('click', (e) => {
   const act = (e.target as Element).closest<HTMLElement>('[data-act]')?.dataset.act
@@ -234,5 +251,5 @@ if (useNews) void loadNews()
 
 // exposed for the spec
 ;(window as unknown as Record<string, unknown>).__tilewise = {
-  stage, backdrop, menu: MENU, get banked() { return banked }, get entries() { return entries }, get round() { return round }, get warping() { return (backdrop as unknown as { warping?: boolean }).warping }, rules: { scoreWord, VALID, newGame, headlineHint, answers: ANSWERS }, onControl, facePanel, goBack, get faced() { return faced }, get game() { return game }, onAction, doPlay, newPuzzle, curWord: () => curWord(game), get story() { return story }, get stories() { return stories }, get pool() { return pool }, get newsStatus() { return newsStatus },
+  stage, backdrop, menu: MENU, get banked() { return banked }, get entries() { return entries }, get round() { return round }, get warping() { return (backdrop as unknown as { warping?: boolean }).warping }, rules: { scoreWord, VALID, newGame, headlineHint, answers: ANSWERS, difficulty }, onControl, facePanel, goBack, get faced() { return faced }, get game() { return game }, onAction, doPlay, newPuzzle, curWord: () => curWord(game), get story() { return story }, get stories() { return stories }, get pool() { return pool }, get newsStatus() { return newsStatus },
 }

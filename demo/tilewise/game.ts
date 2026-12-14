@@ -25,8 +25,35 @@ export interface Game {
   guesses: Guess[]; cur: number[]
   score: number; over: boolean; won: boolean
   message: string; tone: '' | 'good' | 'bad'
-  /** hints taken (letter reveals, paid); `clue` is the free hint the puzzle starts with */
+  /** hints taken (letter reveals, paid); `clue` is the free hint the puzzle starts with (null when this round's difficulty takes it away) */
   hints: number; clue: string | null; reveals: number[]
+  /** 0 = round 1. Each round is harder, see difficulty() */
+  level: number
+  maxPlays: number; maxHints: number; hintCost: number
+  /** a word that is not in the list was tried: pressing PLAY again plays it as a 0-point probe (it still gives the colours) */
+  pending: string | null
+  /** when the last rejected word was tried (the board shakes the row) */
+  rejectedAt: number
+}
+
+/**
+ * What a round asks of you. Round 1 (level 0) is the gentle one; every round after it tightens a screw:
+ *  - a bigger rack (up to +3 tiles), and from level 2 some of the extra tiles are COPIES of the secret's letters, so "this letter is in the word" stops being a giveaway
+ *  - fewer plays (6 → 5 at level 2 → 4 at level 4)
+ *  - hints cost more (20, 30, 40 … 60) and there are fewer of them (2 → 1 at level 3 → none at level 6)
+ *  - the free hint shrinks: the full clue (levels 0–2), just the first letter (3–5), nothing (6+)
+ * Level = round − 1.
+ */
+export function difficulty(level: number) {
+  const d = Math.max(0, Math.floor(level))
+  return {
+    extraDecoys: Math.min(d, 3),
+    lookalikes: d >= 2 ? Math.min(d - 1, 3) : 0,
+    maxPlays: d < 2 ? 6 : d < 4 ? 5 : 4,
+    maxHints: d < 3 ? 2 : d < 6 ? 1 : 0,
+    hintCost: Math.min(20 + 10 * d, 60),
+    freeHint: (d < 3 ? 'full' : d < 6 ? 'letter' : 'none') as 'full' | 'letter' | 'none',
+  }
 }
 
 export function rngFrom(str: string): () => number {
@@ -57,15 +84,22 @@ export function premiumBoard(r: () => number): Premium[][] {
   })
 }
 
-export function newGame(seed: string, decoys = 5, forcedSecret?: string): Game {
-  const r = rngFrom(seed + '|' + decoys)
+export function newGame(seed: string, decoys = 5, forcedSecret?: string, level = 0): Game {
+  const dif = difficulty(level)
+  const r = rngFrom(seed + '|' + decoys + '|' + dif.extraDecoys)
   const drawn = ANSWERS[Math.floor(r() * ANSWERS.length)]
   const secret = forcedSecret && /^[a-z]{5}$/.test(forcedSecret) ? forcedSecret : drawn
   const extra: string[] = []
-  while (extra.length < decoys) extra.push(BAG[Math.floor(r() * BAG.length)])
+  while (extra.length < decoys + dif.extraDecoys) extra.push(BAG[Math.floor(r() * BAG.length)])
+  for (let i = 0; i < dif.lookalikes; i++) extra[i] = secret[Math.floor(r() * 5)]     // extra copies of the secret's own letters
   const rack = shuffled([...secret, ...extra], r).map((ch, id) => ({ id, ch }))
   const pm = premiumBoard(r)
-  return { secret, rack, pm, guesses: [], cur: [], score: 0, over: false, won: false, message: 'Spell a 5-letter word. Free hint below.', tone: '', hints: 0, clue: clueFor(secret), reveals: [] }
+  const clue = dif.freeHint === 'full' ? clueFor(secret) : dif.freeHint === 'letter' ? `It starts with ${secret[0].toUpperCase()}.` : null
+  return {
+    secret, rack, pm, guesses: [], cur: [], score: 0, over: false, won: false,
+    message: clue ? 'Spell a 5-letter word. Free hint below.' : 'Spell a 5-letter word.', tone: '',
+    hints: 0, clue, reveals: [], level, maxPlays: dif.maxPlays, maxHints: dif.maxHints, hintCost: dif.hintCost, pending: null, rejectedAt: -1e9,
+  }
 }
 
 export const tileById = (g: Game, id: number) => g.rack.find((t) => t.id === id)!
@@ -103,46 +137,54 @@ export function letterStatus(g: Game): Record<string, Res> {
 
 export function addTile(g: Game, id: number) {
   if (g.over || g.cur.length >= 5 || g.cur.includes(id)) return
-  g.cur.push(id); g.message = ''; g.tone = ''
+  g.cur.push(id); g.message = ''; g.tone = ''; g.pending = null
 }
 export function addLetter(g: Game, ch: string) {
   const t = g.rack.find((t) => t.ch === ch && !g.cur.includes(t.id)); if (t) addTile(g, t.id)
 }
-export function undo(g: Game) { g.cur.pop(); g.message = ''; g.tone = '' }
-export function clear(g: Game) { g.cur = []; g.message = ''; g.tone = '' }
+export function undo(g: Game) { g.cur.pop(); g.message = ''; g.tone = ''; g.pending = null }
+export function clear(g: Game) { g.cur = []; g.message = ''; g.tone = ''; g.pending = null }
 export function shuffleRack(g: Game) { g.rack = shuffled(g.rack, Math.random) }
 
-/** play the current word; returns the Guess, or null (and sets a message) when it can't be played */
+/**
+ * Play the current five tiles. A word that is not in the list is NOT silently stuck on the row: the first PLAY rejects it (the row shakes, the message says
+ * what to do) and remembers it; PLAY again on the same tiles plays it as a PROBE — it still costs a play and still shows the colours, but scores 0.
+ * Returns the Guess, or null when nothing was played.
+ */
 export function play(g: Game, now: number): Guess | null {
   if (g.over || g.cur.length !== 5) return null
   const w = curWord(g)
-  if (!VALID.has(w)) { g.message = `${w.toUpperCase()} is not in the word list.`; g.tone = 'bad'; return null }
-  const gu: Guess = { word: w, res: evaluate(w, g.secret), pts: scoreWord(w, g.pm[g.guesses.length]), at: now }
-  g.guesses.push(gu); g.score += gu.pts; g.cur = []
-  const left = MAX_PLAYS - g.guesses.length
+  const real = VALID.has(w)
+  if (!real && g.pending !== w) {
+    g.pending = w; g.rejectedAt = now; g.tone = 'bad'
+    g.message = `${w.toUpperCase()} isn't a word. PLAY again to try it anyway (0 points), or CLEAR.`
+    return null
+  }
+  const gu: Guess = { word: w, res: evaluate(w, g.secret), pts: real ? scoreWord(w, g.pm[g.guesses.length]) : 0, at: now }
+  g.guesses.push(gu); g.score += gu.pts; g.cur = []; g.pending = null
+  const left = g.maxPlays - g.guesses.length
   if (w === g.secret) {
     const bonus = 30 * left; g.score += bonus; g.over = g.won = true; g.tone = 'good'
     g.message = `Solved! ${gu.pts}${bonus ? ` + ${bonus} for plays to spare` : ''}.`
   } else if (left === 0) { g.over = true; g.tone = 'bad'; g.message = `Out of plays. It was ${g.secret.toUpperCase()}.` }
-  else { g.message = `${w.toUpperCase()} scores ${gu.pts}. ${left} play${left > 1 ? 's' : ''} left.`; g.tone = '' }
+  else { g.message = `${w.toUpperCase()} ${real ? `scores ${gu.pts}` : 'was a probe: 0 points'}. ${left} play${left > 1 ? 's' : ''} left.`; g.tone = '' }
   return gu
 }
 
 /** the written clue every puzzle starts with, free; words without one (e.g. from a headline) get their first letter */
 export const clueFor = (word: string) => CLUES[word] ?? `It starts with ${word[0].toUpperCase()}.`
 
-export const MAX_HINTS = 2
-export const REVEAL_COST = 20
-export const hintCost = () => REVEAL_COST
-
-/** The puzzle STARTS with a free written clue. HINT then reveals one letter of the secret in its spot (-20 each, up to two). Score never goes below 0. */
-export function hint(g: Game): boolean {
-  if (g.over) return false
-  if (g.hints >= MAX_HINTS) { g.message = 'No more hints for this puzzle.'; g.tone = 'bad'; return false }
-  const cost = hintCost()
+/**
+ * HINT reveals one letter of the secret in its spot. What it costs and how many you get depend on the round (difficulty()). The deduction is real:
+ * the score can go below zero. Returns what was revealed, or null (and a message) when there are no hints left.
+ */
+export function hint(g: Game): { pos: number; letter: string; cost: number } | null {
+  if (g.over) return null
+  if (g.hints >= g.maxHints) { g.message = g.maxHints ? 'No more hints for this puzzle.' : 'No hints at this level.'; g.tone = 'bad'; return null }
   const open = [0, 1, 2, 3, 4].filter((i) => !g.reveals.includes(i))
-  const i = open[Math.floor(Math.random() * open.length)]; g.reveals.push(i)
-  g.message = `Letter ${i + 1} is ${g.secret[i].toUpperCase()} (-${cost} points).`
-  g.hints++; g.score = Math.max(0, g.score - cost); g.tone = ''
-  return true
+  const pos = open[Math.floor(Math.random() * open.length)]; g.reveals.push(pos)
+  const cost = g.hintCost
+  g.message = `Letter ${pos + 1} is ${g.secret[pos].toUpperCase()} (−${cost} points).`
+  g.hints++; g.score -= cost; g.tone = ''
+  return { pos, letter: g.secret[pos], cost }
 }

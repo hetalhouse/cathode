@@ -23,17 +23,19 @@ async function clickRect(page: Page, id: string, x: number, y: number) {
   const p = await client(page, id, x, y); expect(p, `${id} (${x},${y}) is on screen`).not.toBeNull();
   await page.mouse.click(p.x, p.y); await page.waitForTimeout(80);
 }
+/** the rack's layout (demo/tilewise/rack.ts): two rows of ceil(n/2) tiles, each min(56, what fits) px; later rounds have more tiles, so it is computed, not fixed */
+const rackGeo = (page: Page) => page.evaluate(() => { const n = (window as any).__tilewise.game.rack.length, cols = Math.ceil(n / 2), s = Math.min(56, Math.floor((344 - 32 - (cols - 1) * 8) / cols)); return { cols, s, by: 16 + 2 * s + 8 + 14 }; });
 /** click the rack tile at rack-array index i */
-const tileAt = (page: Page, i: number) => clickRect(page, 'rack', 16 + (i % 5) * 64 + 28, 16 + Math.floor(i / 5) * 64 + 28);
+const tileAt = async (page: Page, i: number) => { const g = await rackGeo(page); return clickRect(page, 'rack', 16 + (i % g.cols) * (g.s + 8) + g.s / 2, 16 + Math.floor(i / g.cols) * (g.s + 8) + g.s / 2); };
 const BTN = { play: 0, undo: 1, clear: 2, shuffle: 3, hint: 4 } as const;
-const button = (page: Page, b: keyof typeof BTN) => clickRect(page, 'rack', 16 + BTN[b] * 63.6 + 28.8, 150 + 18);
+const button = async (page: Page, b: keyof typeof BTN) => { const g = await rackGeo(page); const bw = (344 - 32 - 4 * 6) / 5; return clickRect(page, 'rack', 16 + BTN[b] * (bw + 6) + bw / 2, g.by + 18); };
 
 test.describe('Tilewise (cathode spike)', () => {
-  test('five panels render in one GL-clean scene', async ({ page }) => {
+  test('six panels render in one GL-clean scene', async ({ page }) => {
     const watch = collectConsoleErrors(page);
     await open(page);
     expect((await page.locator('canvas').first().screenshot()).length, 'stage looks blank').toBeGreaterThan(8000);
-    expect(await page.evaluate(() => (window as any).__tilewise.stage.panels.size)).toBe(5);
+    expect(await page.evaluate(() => (window as any).__tilewise.stage.panels.size)).toBe(6);
     await page.screenshot({ path: 'test-results/tilewise-opening.png' });
     expect(watch.entries, JSON.stringify(watch.entries)).toEqual([]);
   });
@@ -60,7 +62,10 @@ test.describe('Tilewise (cathode spike)', () => {
     await page.keyboard.type(g.rack[4].ch);
     await page.keyboard.press('Enter');
     const after = await tw(page).game();
-    if (after.plays === 0) expect(after.message).toMatch(/not in the word list/);
+    if (after.plays === 0) {
+      expect(after.message, 'a rejected word says what to do').toMatch(/isn't a word.*PLAY again.*CLEAR/);
+      expect(after.cur.length, 'its tiles stay on the row').toBe(5);
+    }
   });
 
   test('playing the secret by clicking its tiles then PLAY wins and scores', async ({ page }) => {
@@ -102,7 +107,7 @@ test.describe('Tilewise (cathode spike)', () => {
     await open(page, '&seed=spike&curv=-18');           // no skip: the camera opens on the rules
     expect(await page.evaluate(() => (window as any).__tilewise.stage.panels.get('help').minimized)).toBe(false);
     await page.screenshot({ path: 'test-results/tilewise-rules.png' });
-    await clickRect(page, 'help', 172, 740 - 18 - 20);   // START PLAYING
+    await clickRect(page, 'help', 172, 800 - 18 - 20);   // START PLAYING
     await page.waitForTimeout(1200);
     expect(await page.evaluate(() => (window as any).__tilewise.stage.panels.get('help').minimized), 'the rules stay on the wall').toBe(false);
     await tileAt(page, 0);                               // and the game is playable from there
@@ -205,7 +210,7 @@ test.describe('Tilewise: words from today\'s news', () => {
     expect(s.clue, 'the word is blanked').toContain('_____'); expect(s.clue.toLowerCase(), 'and not given away').not.toContain(s.secret);
     expect(s.clue.length, 'short enough for the board').toBeLessThanOrEqual(44);
     expect(s.story.replace(/[…]/g, ''), 'the snippet comes straight from the headline').toContain(s.clue.replace(/…/g, '').replace('_____', s.secret).split(s.secret)[0].trim());
-    for (let i = 0; i < 4; i++) {                                    // every word NEW brings keeps its own headline's hint
+    for (let i = 0; i < 2; i++) {                                    // rounds 2 and 3 (levels 1-2) keep the full headline hint; from round 4 the free hint shrinks, see difficulty()
       await page.evaluate(() => (window as any).__tilewise.newPuzzle());
       const n = await page.evaluate(() => { const t = (window as any).__tilewise; return { clue: t.game.clue, secret: t.game.secret, story: t.stories[t.story] }; });
       expect(n.clue).toContain('_____'); expect(n.clue.toLowerCase()).not.toContain(n.secret); expect(n.story.toLowerCase()).toContain(n.secret);
@@ -277,7 +282,7 @@ test.describe('Tilewise: look', () => {
   test('the default look is convex (a bulging CRT), and ?curv= still overrides it', async ({ page }) => {
     await open(page, 'seed=spike&skip=1');
     const cur = await page.evaluate(() => [...(window as any).__tilewise.stage.panels.values()].map((p: any) => p.display.curvature));
-    expect(cur).toHaveLength(5);
+    expect(cur).toHaveLength(6);
     expect(cur.every((c: number) => c > 0), JSON.stringify(cur)).toBe(true);
     await open(page, 'seed=spike&skip=1&curv=-12');
     expect(await page.evaluate(() => (window as any).__tilewise.stage.panels.get('board').display.curvature)).toBe(-12);
@@ -399,12 +404,12 @@ test.describe('Tilewise: look', () => {
     const pick = async (page: Page, label: string) => { await page.click('#menu-btn'); await page.getByRole('menuitem', { name: new RegExp('^' + label) }).click(); };
     const inView = (page: Page, id: string) => page.evaluate((i) => { const p = (window as any).__tilewise.stage.clientPointForContent(i, 170, 120); return !!p && p.x > 0 && p.x < innerWidth && p.y > 0 && p.y < innerHeight; }, id);
 
-    test('a Menu button in the top-right corner opens a list of five actions; Esc closes it', async ({ page }) => {
+    test('a Menu button in the top-right corner opens a list of eight actions; Esc closes it', async ({ page }) => {
       await open(page);
       const b = (await page.locator('#menu-btn').boundingBox())!;
       expect(b.x + b.width, 'right edge').toBeGreaterThan(1280 - 24); expect(b.y, 'top edge').toBeLessThan(24);
       await page.click('#menu-btn');
-      await expect(page.getByRole('menuitem')).toHaveCount(5);
+      await expect(page.getByRole('menuitem')).toHaveCount(8);
       expect(await page.locator('#menu-btn').getAttribute('aria-expanded')).toBe('true');
       await page.keyboard.press('Escape');
       await expect(page.locator('#menu-list')).toBeHidden();
@@ -527,7 +532,7 @@ test.describe('Tilewise: look', () => {
       await btn.click();
       await expect(page.locator('#score-now')).toHaveText('0');
       await expect(page.locator('#score-meta')).toHaveText('Total 0 · Round 1 · Play 1 of 6');
-      await expect(page.getByRole('menuitem')).toHaveCount(5);
+      await expect(page.getByRole('menuitem')).toHaveCount(8);
       await page.keyboard.press('Escape');                                    // focus is still on the menu button...
       const w = await page.evaluate(() => { const t = (window as any).__tilewise, g = t.game; for (const x of t.rules.VALID) { if (x === g.secret) continue; const pool = g.rack.map((y: any) => y.ch); let ok = true; for (const c of x) { const i = pool.indexOf(c); if (i < 0) { ok = false; break } pool.splice(i, 1) } if (ok) return x } return '' });
       await page.keyboard.type(w);                                            // ...and typing must still reach the game
@@ -547,5 +552,179 @@ test.describe('Tilewise: look', () => {
       await expect(page.locator('#score-meta')).toHaveText('Total 0 · Round 1 · Play 1 of 6');
       await page.screenshot({ path: 'test-results/tilewise-menu-score.png' });
     });
+  });
+
+  test.describe('Tilewise: panel positions', () => {
+    /** the middle of a panel's title bar ON SCREEN: walk up from the body's top edge until the stage says "bar" (its height and place shift with the bend) */
+    const barPoint = (page: Page, id: string) => page.evaluate((i) => {
+      const s = (window as any).__tilewise.stage, a = s.clientPointForContent(i, 172, 0);
+      let first = -1, last = -1;
+      for (let y = a.y + 6; y > a.y - 120; y -= 1) { const h = s.pick(a.x, y); if (h && h.panel.id === i && h.part === 'bar') { if (first < 0) first = y; last = y } else if (first >= 0) break }
+      return { x: a.x, y: (first + last) / 2 };
+    }, id);
+    const pos = (page: Page, id: string) => page.evaluate((i) => { const p = (window as any).__tilewise.stage.panels.get(i).group.position; return { x: +p.x.toFixed(3), y: +p.y.toFixed(3), z: +p.z.toFixed(3) }; }, id);
+
+    test('desktop: a title bar still drags its panel', async ({ page }) => {
+      await open(page);
+      expect(await page.evaluate(() => [...(window as any).__tilewise.stage.panels.values()].every((p: any) => p.movable))).toBe(true);
+      const before = await pos(page, 'rack'), b = await barPoint(page, 'rack');
+      await page.mouse.move(b.x, b.y); await page.mouse.down(); await page.mouse.move(b.x + 90, b.y + 40, { steps: 8 }); await page.mouse.up();
+      const after = await pos(page, 'rack');
+      expect(Math.abs(after.x - before.x) + Math.abs(after.y - before.y), 'the panel moved').toBeGreaterThan(0.05);
+    });
+
+    test('phone: panels are pinned — dragging a title bar moves nothing, but double-tap still zooms', async ({ browser }) => {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+      const page = await ctx.newPage(); await open(page);
+      expect(await page.evaluate(() => [...(window as any).__tilewise.stage.panels.values()].some((p: any) => p.movable)), 'every panel is locked').toBe(false);
+      for (const id of ['board', 'rack']) {
+        const before = await pos(page, id), b = await barPoint(page, id);
+        await page.mouse.move(b.x, b.y); await page.mouse.down(); await page.mouse.move(b.x + 80, b.y + 60, { steps: 8 }); await page.mouse.up();
+        expect(await pos(page, id), `${id} stayed put`).toEqual(before);
+      }
+      const faced = () => page.evaluate(() => (window as any).__tilewise.faced?.id ?? null);      // (on a phone the board already fills the screen, so the camera distance barely changes)
+      expect(await faced()).toBeNull();
+      const b = await barPoint(page, 'board');
+      await page.mouse.dblclick(b.x, b.y); await page.waitForTimeout(1100);       // let the camera land before measuring again
+      expect(await faced(), 'a double-click on a locked title bar still zooms to the panel').toBe('board');
+      const b2 = await barPoint(page, 'board');                    // the camera moved, so the bar is somewhere else now
+      await page.mouse.dblclick(b2.x, b2.y); await page.waitForTimeout(900);
+      expect(await faced(), 'and again goes back').toBeNull();
+      await ctx.close();
+    });
+
+    test('the lock follows the screen: it releases on a wide non-touch window and returns on a narrow one', async ({ page }) => {
+      await open(page);                                            // 1280 wide, mouse: free
+      expect(await page.evaluate(() => (window as any).__tilewise.stage.panels.get('rack').movable)).toBe(true);
+      await page.setViewportSize({ width: 600, height: 800 }); await page.waitForTimeout(300);
+      expect(await page.evaluate(() => (window as any).__tilewise.stage.panels.get('rack').movable), 'narrow: locked').toBe(false);
+      await page.setViewportSize({ width: 1280, height: 720 }); await page.waitForTimeout(300);
+      expect(await page.evaluate(() => (window as any).__tilewise.stage.panels.get('rack').movable), 'wide again: free').toBe(true);
+    });
+  });
+
+  test.describe('Tilewise: a word that is not a word', () => {
+    test('the first PLAY rejects it and says what to do; PLAY again plays it as a 0-point probe', async ({ page }) => {
+      await open(page);                                                   // seed=spike: the rack starts H Z C I C ...: "hzcic" is not a word
+      const g = await tw(page).game(); const bad = g.rack.slice(0, 5).map((t) => t.ch).join('');
+      await page.keyboard.type(bad); await page.keyboard.press('Enter'); await page.waitForTimeout(150);
+      let s = await tw(page).game();
+      expect(s.plays, 'nothing played yet').toBe(0); expect(s.cur.length).toBe(5);
+      expect(s.message).toMatch(/isn't a word.*PLAY again.*0 points.*CLEAR/);
+      expect(await page.evaluate(() => (window as any).__tilewise.game.pending)).toBe(bad);
+      await page.keyboard.press('Enter'); await page.waitForTimeout(150);        // PLAY again = probe
+      s = await tw(page).game();
+      expect(s.plays, 'it was played, so the next word goes on row 2').toBe(1); expect(s.cur).toEqual([]); expect(s.score).toBe(0);
+      expect(s.message).toMatch(/probe: 0 points/);
+      const guess = await page.evaluate(() => { const gu = (window as any).__tilewise.game.guesses[0]; return { word: gu.word, pts: gu.pts, res: gu.res }; });
+      expect(guess.word).toBe(bad); expect(guess.pts).toBe(0); expect(guess.res.length).toBe(5);
+      expect(await page.evaluate(() => (window as any).__tilewise.entries.some((e: any) => /probe/.test(e.text)))).toBe(true);
+      // a real word still goes on the next row and scores
+      const w = await page.evaluate(() => { const t = (window as any).__tilewise, g = t.game; for (const x of t.rules.VALID) { if (x === g.secret) continue; const pool = g.rack.map((y: any) => y.ch); let ok = true; for (const c of x) { const i = pool.indexOf(c); if (i < 0) { ok = false; break } pool.splice(i, 1) } if (ok) return x } return '' });
+      await page.keyboard.type(w); await page.keyboard.press('Enter'); await page.waitForTimeout(150);
+      s = await tw(page).game(); expect(s.plays).toBe(2); expect(s.score).toBeGreaterThan(0);
+    });
+
+    test('changing the tiles cancels the "anyway": it asks again', async ({ page }) => {
+      await open(page);
+      const g = await tw(page).game(); const bad = g.rack.slice(0, 5).map((t) => t.ch).join('');
+      await page.keyboard.type(bad); await page.keyboard.press('Enter');
+      await page.keyboard.press('Backspace'); await page.keyboard.type(g.rack[5].ch);          // a different (still not a word) five
+      await page.keyboard.press('Enter'); await page.waitForTimeout(150);
+      const s = await tw(page).game();
+      expect(s.plays, 'a changed word is rejected afresh, not slipped through').toBe(0);
+      expect(s.message).toMatch(/isn't a word/);
+    });
+
+    test('CLEAR leaves the row free for another word', async ({ page }) => {
+      await open(page);
+      const g = await tw(page).game(); await page.keyboard.type(g.rack.slice(0, 5).map((t) => t.ch).join('')); await page.keyboard.press('Enter');
+      await button(page, 'clear');
+      const s = await tw(page).game(); expect(s.cur).toEqual([]); expect(await page.evaluate(() => (window as any).__tilewise.game.pending)).toBeNull();
+    });
+  });
+
+  test.describe('Tilewise: every round is harder', () => {
+    test('difficulty(level): a bigger rack, fewer plays, hints that cost more then run out, a shrinking free hint', async ({ page }) => {
+      await open(page);
+      const d = await page.evaluate(() => { const f = (window as any).__tilewise.rules.difficulty; return [0, 1, 2, 3, 4, 5, 6, 9].map((l) => ({ l, ...f(l) })); });
+      const by = (l: number) => d.find((x: any) => x.l === l)!;
+      expect(by(0)).toMatchObject({ extraDecoys: 0, lookalikes: 0, maxPlays: 6, maxHints: 2, hintCost: 20, freeHint: 'full' });
+      expect(by(1)).toMatchObject({ extraDecoys: 1, lookalikes: 0, maxPlays: 6, maxHints: 2, hintCost: 30, freeHint: 'full' });
+      expect(by(2)).toMatchObject({ extraDecoys: 2, lookalikes: 1, maxPlays: 5, maxHints: 2, hintCost: 40, freeHint: 'full' });
+      expect(by(3)).toMatchObject({ extraDecoys: 3, lookalikes: 2, maxPlays: 5, maxHints: 1, hintCost: 50, freeHint: 'letter' });
+      expect(by(4)).toMatchObject({ maxPlays: 4, maxHints: 1, hintCost: 60 });
+      expect(by(6)).toMatchObject({ maxHints: 0, freeHint: 'none' });
+      for (const k of ['extraDecoys', 'maxPlays', 'hintCost', 'lookalikes'] as const) {          // never easier as you go (plays only ever fall, the rest only rise), and capped
+        for (let l = 1; l < d.length; l++) { const a = d[l - 1][k], b = d[l][k]; expect(k === 'maxPlays' ? b <= a : b >= a, `${k} at level ${d[l].l}`).toBe(true); }
+      }
+      expect(by(9).extraDecoys).toBe(3); expect(by(9).hintCost).toBe(60); expect(by(9).maxPlays).toBe(4);
+    });
+
+    test('a level-3 puzzle: 13 tiles, 5 plays, lookalike tiles, first-letter free hint, one hint; level 6: no free hint, no hints', async ({ page }) => {
+      await open(page);
+      const r = await page.evaluate(() => {
+        const { newGame } = (window as any).__tilewise.rules; const out: any = {};
+        for (const lv of [0, 3, 6]) {
+          const g = newGame('probe-' + lv, 5, undefined, lv);
+          const count = (w: string[]) => w.reduce((m: any, c: string) => (m[c] = (m[c] || 0) + 1, m), {});
+          const have = count(g.rack.map((x: any) => x.ch)), need = count([...g.secret]);
+          const spare = Object.keys(have).reduce((n, c) => n + (have[c] - (need[c] || 0)), 0);   // tiles beyond the secret's own letters
+          const copies = Object.keys(need).reduce((n, c) => n + Math.max(0, have[c] - need[c]), 0);   // of those, extra copies of the secret's letters
+          out[lv] = { tiles: g.rack.length, plays: g.maxPlays, hints: g.maxHints, cost: g.hintCost, clue: g.clue, spare, copies, secretOk: [...g.secret].every((c) => have[c] >= need[c]) };
+        }
+        return out;
+      });
+      expect(r[0]).toMatchObject({ tiles: 10, plays: 6, hints: 2, cost: 20, secretOk: true }); expect(r[0].clue).toBeTruthy(); expect(r[0].clue).not.toMatch(/^It starts with/);
+      expect(r[3]).toMatchObject({ tiles: 13, plays: 5, hints: 1, cost: 50, secretOk: true }); expect(r[3].clue).toMatch(/^It starts with [A-Z]\.$/); expect(r[3].copies, 'lookalikes').toBeGreaterThanOrEqual(2);
+      expect(r[6]).toMatchObject({ tiles: 13, plays: 4, hints: 0, clue: null, secretOk: true });
+    });
+
+    test('rounds climb in the app: round 2 is level 1 (11 tiles), round 4 is level 3; the board closes the spare rows; HINT at level 6 says so', async ({ page }) => {
+      await open(page, 'seed=spike&skip=1&news=0');
+      const state = () => page.evaluate(() => { const t = (window as any).__tilewise, g = t.game; return { round: t.round, level: g.level, tiles: g.rack.length, plays: g.maxPlays, hints: g.maxHints, cost: g.hintCost }; });
+      expect(await state()).toMatchObject({ round: 1, level: 0, tiles: 10, plays: 6 });
+      await page.evaluate(() => (window as any).__tilewise.newPuzzle());
+      expect(await state()).toMatchObject({ round: 2, level: 1, tiles: 11, plays: 6, cost: 30 });
+      await page.evaluate(() => { (window as any).__tilewise.newPuzzle(); (window as any).__tilewise.newPuzzle(); });
+      expect(await state()).toMatchObject({ round: 4, level: 3, tiles: 13, plays: 5, hints: 1, cost: 50 });
+      await page.click('#menu-btn'); await expect(page.locator('#score-meta')).toHaveText(/Round 4 · Play 1 of 5/); await page.keyboard.press('Escape');
+      await page.evaluate(() => { for (let i = 0; i < 3; i++) (window as any).__tilewise.newPuzzle(); });
+      expect(await state()).toMatchObject({ round: 7, level: 6, plays: 4, hints: 0 });
+      await button(page, 'hint');
+      expect((await tw(page).game()).message).toBe('No hints at this level.');
+      await page.screenshot({ path: 'test-results/tilewise-level6.png' });
+    });
+  });
+
+  test.describe('Tilewise: score, hints and the panels', () => {
+    test('a hint takes its cost off the score (even from 0), and the Plays log says so', async ({ page }) => {
+      await open(page);
+      expect((await tw(page).game()).score).toBe(0);
+      await button(page, 'hint');
+      expect((await tw(page).game()).score, 'the deduction shows, it is not hidden by a floor at zero').toBe(-20);
+      const log = await page.evaluate(() => (window as any).__tilewise.entries.map((e: any) => ({ ts: e.ts, text: e.text })));
+      expect(log.some((e: any) => e.ts === 'hint' && /HINT\s+letter \d is [A-Z]\s+−20/.test(e.text)), JSON.stringify(log)).toBe(true);
+      await page.click('#menu-btn'); await expect(page.locator('#score-now')).toHaveText('-20'); await page.keyboard.press('Escape');
+      await button(page, 'hint');
+      expect((await tw(page).game()).score).toBe(-40);
+      await page.screenshot({ path: 'test-results/tilewise-hint-score.png' });
+    });
+
+    test('a Score panel sits right above the board, in the Play View', async ({ page }) => {
+      await open(page);
+      const g = await page.evaluate(() => { const P = (window as any).__tilewise.stage.panels; return { score: P.get('score').group.position.y, board: P.get('board').group.position.y, sx: P.get('score').group.position.x, bx: P.get('board').group.position.x }; });
+      expect(g.score).toBeGreaterThan(g.board); expect(g.sx).toBeCloseTo(g.bx, 3);
+      const p = await client(page, 'score', 40, 40); expect(p, 'on screen without moving the camera').not.toBeNull();
+    });
+
+    for (const [item, id] of [['Plays', 'log'], ['Score', 'score'], ['In the news', 'news'], ['Rules', 'help']] as const) {
+      test(`Menu → ${item} flies to the ${id} panel`, async ({ page }) => {
+        await open(page);
+        await page.click('#menu-btn'); await page.getByRole('menuitem', { name: new RegExp('^' + item) }).click(); await page.waitForTimeout(1300);
+        const d = await page.evaluate((i) => { const s = (window as any).__tilewise.stage, c = s.camera.position, p = s.panels.get(i).group.position; return Math.hypot(c.x - p.x, c.y - p.y); }, id);
+        expect(d, `the camera is in front of the ${id} panel`).toBeLessThan(0.45);
+      });
+    }
   });
 });

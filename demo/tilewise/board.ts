@@ -2,19 +2,19 @@
 import { CathodeSurface } from '../../src/CathodeSurface'
 import { surfaceContent } from '../../src/panelContent'
 import type { PanelContent } from '../../src/panelContent'
-import { MAX_HINTS, MAX_PLAYS, PTS, tileById } from './game'
+import { MAX_PLAYS, PTS, tileById } from './game'
 import type { Game } from './game'
 import { C, FONT, clearTo, drawTile, rrect } from './paint'
 
 const P = 16, S = 56, GAP = 8
 export const BOARD_W = P * 2 + 5 * S + 4 * GAP          // 344
 export const BOARD_H = P + MAX_PLAYS * S + (MAX_PLAYS - 1) * GAP + 84
-const FLIP_STAGGER = 90, FLIP_MS = 360
+const FLIP_STAGGER = 90, FLIP_MS = 360, SHAKE_MS = 450
 
 export function boardContent(getGame: () => Game): PanelContent & { redraw(): void } {
   let invalidate = () => {}, raf = 0
 
-  const animating = (now: number) => getGame().guesses.some((g) => now - g.at < 4 * FLIP_STAGGER + FLIP_MS + 40)
+  const animating = (now: number) => getGame().guesses.some((g) => now - g.at < 4 * FLIP_STAGGER + FLIP_MS + 40) || now - getGame().rejectedAt < SHAKE_MS + 40
 
   const surface = new CathodeSurface({
     mode: 'world',
@@ -22,7 +22,19 @@ export function boardContent(getGame: () => Game): PanelContent & { redraw(): vo
       const k = clearTo(canvas, dpr); if (!k) return
       const { ctx } = k, g = getGame(), now = performance.now()
       for (let r = 0; r < MAX_PLAYS; r++) {
-        const y = P + r * (S + GAP), gu = g.guesses[r], isCur = r === g.guesses.length && !g.over
+        const y = P + r * (S + GAP), gu = g.guesses[r], locked = r >= g.maxPlays, isCur = r === g.guesses.length && !g.over && !locked
+        if (locked) {                                           // this round gives fewer plays: the extra rows are closed
+          for (let i = 0; i < 5; i++) {
+            const x = P + i * (S + GAP)
+            ctx.fillStyle = '#0c0620'; rrect(ctx, x, y, S, S, 6); ctx.fill()
+            ctx.save(); rrect(ctx, x, y, S, S, 6); ctx.clip(); ctx.strokeStyle = '#2a1850'; ctx.lineWidth = 2
+            for (let k = -S; k < S; k += 10) { ctx.beginPath(); ctx.moveTo(x + k, y + S); ctx.lineTo(x + k + S, y); ctx.stroke() }
+            ctx.restore()
+          }
+          continue
+        }
+        const shakeT = isCur ? (now - g.rejectedAt) / SHAKE_MS : 2                // a rejected word shakes its row
+        ctx.save(); if (shakeT >= 0 && shakeT < 1) ctx.translate(Math.sin(shakeT * 46) * 6 * (1 - shakeT), 0)
         for (let i = 0; i < 5; i++) {
           const x = P + i * (S + GAP), pm = g.pm[r][i]
           // the square underneath: empty, or a premium colour with its label
@@ -46,6 +58,8 @@ export function boardContent(getGame: () => Game): PanelContent & { redraw(): vo
             ctx.fillText(pm, x + S / 2, y + S - 8); ctx.globalAlpha = 1
           }
         }
+        if (isCur && g.pending) { ctx.strokeStyle = C.bad; ctx.lineWidth = 3; rrect(ctx, P - 4, y - 4, 5 * S + 4 * GAP + 8, S + 8, 9); ctx.stroke() }   // "not a word": the row is outlined until you CLEAR or play it anyway
+        ctx.restore()
       }
       // revealed letters (from hints): a faint letter in its column on the row being played
       if (!g.over) for (const i of g.reveals) {
@@ -62,7 +76,7 @@ export function boardContent(getGame: () => Game): PanelContent & { redraw(): vo
       ctx.fillText(g.message, BOARD_W / 2, sy)
       // the clue, once asked for
       if (g.clue) { ctx.fillStyle = C.wood; ctx.font = `500 13px ${FONT}`; ctx.fillText(`Hint: ${g.clue}`, BOARD_W / 2, sy + 26) }
-      if (!g.over && g.hints < MAX_HINTS) { ctx.fillStyle = C.dim; ctx.globalAlpha = 0.7; ctx.font = `500 12px ${FONT}`; ctx.fillText('Still stuck? HINT reveals a letter (-20).', BOARD_W / 2, sy + 46); ctx.globalAlpha = 1 }
+      if (!g.over && g.hints < g.maxHints) { ctx.fillStyle = C.dim; ctx.globalAlpha = 0.7; ctx.font = `500 12px ${FONT}`; ctx.fillText(`Still stuck? HINT reveals a letter (−${g.hintCost}).`, BOARD_W / 2, sy + 46); ctx.globalAlpha = 1 }
     },
   })
 
