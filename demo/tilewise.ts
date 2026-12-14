@@ -12,14 +12,14 @@ import type { StageControls } from '../src/CathodeStage3D'
 import { logContent } from '../src/panelContent'
 import { LOG_THEME_COLORS } from '../src/CanvasLog'
 import type { LogEntry } from '../src/CanvasLog'
-import { VALID, scoreWord, addLetter, addTile, clear, curWord, hint, newGame, play, rngFrom, shuffleRack, shuffled, undo } from './tilewise/game'
+import { ANSWERS, VALID, scoreWord, addLetter, addTile, clear, curWord, hint, newGame, play, rngFrom, shuffleRack, shuffled, undo } from './tilewise/game'
 import type { Game } from './tilewise/game'
 import { boardContent } from './tilewise/board'
 import { BOARD_H } from './tilewise/board'
 import { BG, createBackdrop } from './tilewise/backdrop'
 import { HELP_H, helpContent } from './tilewise/help'
 import { NEWS_H, newsContent } from './tilewise/newsPanel'
-import { candidates, fetchHeadlines } from './tilewise/news'
+import { candidates, fetchHeadlines, headlineHint } from './tilewise/news'
 import type { Candidate } from './tilewise/news'
 import { RACK_W, rackContent } from './tilewise/rack'
 import type { RackAction } from './tilewise/rack'
@@ -37,11 +37,18 @@ let pool: Candidate[] = []
 let poolAt = 0
 let story = -1                                   // which headline the current secret came from (-1: the word list)
 let newsStatus = useNews ? 'Loading today’s headlines…' : 'Headlines are off for this fixed puzzle (?seed= / ?news=0).'
-function puzzleFrom(c: Candidate | undefined) { story = c ? c.story : -1; return newGame(seedSource, decoys, c?.word) }
+function puzzleFrom(c: Candidate | undefined) {
+  story = c ? c.story : -1
+  const g = newGame(seedSource, decoys, c?.word)
+  // a headline puzzle's free hint is the headline itself, word blanked: it maps to the story, where a dictionary clue could mean another sense of the word
+  if (c && stories[c.story]) g.clue = headlineHint(stories[c.story], c.word) || g.clue
+  return g
+}
 let game: Game = puzzleFrom(undefined)
 let entries: LogEntry[] = []
 let plays = 0
 let round = 1
+let banked = 0                                      // points from finished rounds (the menu shows this + the round in progress)
 const WIN_MS = Number(q.get('winms') ?? 3600)      // how long the win warp plays before the next puzzle starts
 
 const board = boardContent(() => game)
@@ -113,7 +120,12 @@ function startPlaying() { framePlay() }      // the rules stay on the wall, just
 if (skip) startPlaying()
 else { const pose = stage.facingPose('help', { margin: 0.1 }); if (pose) void stage.flyTo(pose, 700) }   // open on the rules; START flies to the game
 
-function redraw() { board.redraw(); rack.redraw(); news.redraw() }
+const scoreNow = document.getElementById('score-now')!, scoreMeta = document.getElementById('score-meta')!
+function updateScore() {
+  scoreNow.textContent = String(game.score)
+  scoreMeta.textContent = `Total ${banked + game.score} · Round ${round} · Play ${Math.min(game.guesses.length + (game.over ? 0 : 1), 6)} of 6`
+}
+function redraw() { board.redraw(); rack.redraw(); news.redraw(); updateScore() }
 
 function doPlay() {
   if (game.over) { newPuzzle(); return }
@@ -145,9 +157,11 @@ function showResults() {
 }
 playAgain.addEventListener('click', () => newPuzzle())
 
-function newPuzzle() {
+/** `bank` = keep the finished round's points in the running total (false when restarting from zero) */
+function newPuzzle(bank = true) {
   playAgain.hidden = true
   seedSource = `${Date.now()}-${Math.random()}`
+  if (bank) banked += game.score
   game = puzzleFrom(pool.length ? pool[poolAt++ % pool.length] : undefined); round++; plays = 0
   entries = [...entries, { ts: '··', level: 'debug', text: `—— round ${round} ——` }]; log.update({ entries })     // the log keeps earlier rounds (and the headline reveal)
   backdrop.warp(false); redraw(); framePlay()
@@ -173,8 +187,8 @@ function setMenu(open: boolean, focusBack = false) {
 }
 function showRules() { faced = null; const p = stage.facingPose('help', { margin: 0.1 }); if (p) void stage.flyTo(p, 800) }
 /** a clean slate: round 1, an empty plays log, and (with headlines) the day's first puzzle word again */
-function restartGame() { entries = []; round = 0; poolAt = 0; newPuzzle() }
-const MENU: Record<string, () => void> = { play: framePlay, wall: frameAll, rules: showRules, new: newPuzzle, restart: restartGame }
+function restartGame() { entries = []; round = 0; poolAt = 0; banked = 0; newPuzzle(false) }
+const MENU: Record<string, () => void> = { play: framePlay, wall: frameAll, rules: showRules, new: () => newPuzzle(), restart: restartGame }
 menuBtn.addEventListener('click', () => setMenu(menuList.hidden))
 menuList.addEventListener('click', (e) => {
   const act = (e.target as Element).closest<HTMLElement>('[data-act]')?.dataset.act
@@ -190,8 +204,10 @@ window.addEventListener('keydown', (e) => {
     else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       const items = menuItems(), i = items.indexOf(document.activeElement as HTMLButtonElement); e.preventDefault()
       if (!menuList.hidden) items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus()
+      return
     }
-    return
+    // with the menu CLOSED (focus is still on its button after Esc / a pick) typing and Backspace belong to the game; Enter / Space / Tab stay with the button
+    if (!(menuList.hidden && (/^[a-z]$/i.test(e.key) || e.key === 'Backspace'))) return
   }
   if (e.key === 'Escape' && !menuList.hidden) { setMenu(false); return }
   if (e.key === 'Escape') { if (faced) goBack(); else frameAll() }
@@ -218,5 +234,5 @@ if (useNews) void loadNews()
 
 // exposed for the spec
 ;(window as unknown as Record<string, unknown>).__tilewise = {
-  stage, backdrop, menu: MENU, get entries() { return entries }, get round() { return round }, get warping() { return (backdrop as unknown as { warping?: boolean }).warping }, rules: { scoreWord, VALID, newGame }, onControl, facePanel, goBack, get faced() { return faced }, get game() { return game }, onAction, doPlay, newPuzzle, curWord: () => curWord(game), get story() { return story }, get stories() { return stories }, get pool() { return pool }, get newsStatus() { return newsStatus },
+  stage, backdrop, menu: MENU, get banked() { return banked }, get entries() { return entries }, get round() { return round }, get warping() { return (backdrop as unknown as { warping?: boolean }).warping }, rules: { scoreWord, VALID, newGame, headlineHint, answers: ANSWERS }, onControl, facePanel, goBack, get faced() { return faced }, get game() { return game }, onAction, doPlay, newPuzzle, curWord: () => curWord(game), get story() { return story }, get stories() { return stories }, get pool() { return pool }, get newsStatus() { return newsStatus },
 }

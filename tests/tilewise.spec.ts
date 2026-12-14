@@ -198,6 +198,37 @@ test.describe('Tilewise: words from today\'s news', () => {
     expect(s.pool, 'function words never become the answer').not.toContain('least');
   });
 
+  test('the free hint IS the headline with the word blanked, so it maps to the story', async ({ page }) => {
+    await openNews(page);
+    const s = await page.evaluate(() => { const t = (window as any).__tilewise; return { clue: t.game.clue, secret: t.game.secret, story: t.stories[t.story], want: t.rules.headlineHint(t.stories[t.story], t.game.secret) }; });
+    expect(s.clue).toBe(s.want);
+    expect(s.clue, 'the word is blanked').toContain('_____'); expect(s.clue.toLowerCase(), 'and not given away').not.toContain(s.secret);
+    expect(s.clue.length, 'short enough for the board').toBeLessThanOrEqual(44);
+    expect(s.story.replace(/[…]/g, ''), 'the snippet comes straight from the headline').toContain(s.clue.replace(/…/g, '').replace('_____', s.secret).split(s.secret)[0].trim());
+    for (let i = 0; i < 4; i++) {                                    // every word NEW brings keeps its own headline's hint
+      await page.evaluate(() => (window as any).__tilewise.newPuzzle());
+      const n = await page.evaluate(() => { const t = (window as any).__tilewise; return { clue: t.game.clue, secret: t.game.secret, story: t.stories[t.story] }; });
+      expect(n.clue).toContain('_____'); expect(n.clue.toLowerCase()).not.toContain(n.secret); expect(n.story.toLowerCase()).toContain(n.secret);
+    }
+  });
+
+  test('headlineHint: a window of the headline around the word, whole words, blanked', async ({ page }) => {
+    await openNews(page);
+    const r = await page.evaluate(() => {
+      const h = (window as any).__tilewise.rules.headlineHint;
+      return [
+        h('Javokhir Sindarov defeats Gukesh Dommaraju to win the World Chess Championship.', 'chess'),
+        h('Chess player wins.', 'chess'),
+        h('Gadi Eisenkot becomes the prime minister of Israel following a general election and the formation of a coalition government.', 'prime'),
+        h('No such word here at all.', 'chess'),
+      ];
+    });
+    expect(r[0]).toBe('…win the World _____ Championship.');
+    expect(r[1]).toBe('_____ player wins.');
+    expect(r[2]).toMatch(/^…/); expect(r[2]).toMatch(/…$/); expect(r[2]).toContain('the _____ minister'); expect(r[2].length).toBeLessThanOrEqual(44);
+    expect(r[3], 'no match, no hint').toBe('');
+  });
+
   test('the rack holds the secret word\'s letters', async ({ page }) => {
     await openNews(page);
     const ok = await page.evaluate(() => { const g = (window as any).__tilewise.game; const have = g.rack.map((t: any) => t.ch); return [...g.secret].every((c: string) => { const i = have.indexOf(c); if (i < 0) return false; have.splice(i, 1); return true; }); });
@@ -466,6 +497,55 @@ test.describe('Tilewise: look', () => {
       expect((await tw(page).game()).plays).toBe(0);
       expect(await inView('board'), 'back at Play View').toBe(true);
       await ctx.close();
+    });
+  });
+
+  test.describe('Tilewise: the word list', () => {
+    test('real words are accepted, invented ones are not, and every answer is valid', async ({ page }) => {
+      await open(page, 'seed=spike&skip=1&go=0&news=0'.replace('&go=0', ''));
+      const r = await page.evaluate(() => {
+        const V = (window as any).__tilewise.rules.VALID as Set<string>;
+        const real = ['plant', 'world', 'chess', 'grand', 'theft', 'prime', 'beach', 'aegis', 'agree', 'pizza', 'crane', 'books'];
+        const fake = ['agees', 'agres', 'apiis', 'apism', 'amper', 'cahiz', 'bache', 'hache', 'xxxxx', 'qwert'];
+        const answers = ((window as any).__tilewise.rules.answers as string[]);
+        return { real: real.filter((w) => !V.has(w)), fake: fake.filter((w) => V.has(w)), size: V.size, missingAnswers: answers.filter((w) => !V.has(w)).length, answers: answers.length };
+      });
+      expect(r.real, 'real words rejected').toEqual([]);
+      expect(r.fake, 'invented words accepted').toEqual([]);
+      expect(r.size).toBeGreaterThan(8000); expect(r.size).toBeLessThan(10000);
+      expect(r.answers).toBeGreaterThan(700); expect(r.missingAnswers).toBe(0);
+    });
+  });
+
+  test.describe('Tilewise: score in the menu', () => {
+    test('the Menu button is an ellipsis icon, and the menu shows the score', async ({ page }) => {
+      await open(page, 'seed=spike&skip=1&decoys=10');
+      const btn = page.locator('#menu-btn');
+      expect((await btn.innerText()).trim(), 'an icon, no text').toBe('');
+      expect(await btn.getAttribute('aria-label')).toBe('Menu');
+      expect(await btn.locator('svg circle').count(), 'three dots').toBe(3);
+      await btn.click();
+      await expect(page.locator('#score-now')).toHaveText('0');
+      await expect(page.locator('#score-meta')).toHaveText('Total 0 · Round 1 · Play 1 of 6');
+      await expect(page.getByRole('menuitem')).toHaveCount(5);
+      await page.keyboard.press('Escape');                                    // focus is still on the menu button...
+      const w = await page.evaluate(() => { const t = (window as any).__tilewise, g = t.game; for (const x of t.rules.VALID) { if (x === g.secret) continue; const pool = g.rack.map((y: any) => y.ch); let ok = true; for (const c of x) { const i = pool.indexOf(c); if (i < 0) { ok = false; break } pool.splice(i, 1) } if (ok) return x } return '' });
+      await page.keyboard.type(w);                                            // ...and typing must still reach the game
+      expect((await tw(page).game()).cur.length, 'typing works right after closing the menu').toBe(5);
+      await page.keyboard.press('Backspace'); expect((await tw(page).game()).cur.length, 'Backspace too').toBe(4);
+      await page.keyboard.type(w.slice(-1)); await page.locator('body').click({ position: { x: 5, y: 400 } }); await page.keyboard.press('Enter'); await page.waitForTimeout(200);
+      const pts = (await tw(page).game()).score; expect(pts).toBeGreaterThan(0);
+      await page.click('#menu-btn');
+      await expect(page.locator('#score-now')).toHaveText(String(pts));
+      await expect(page.locator('#score-meta')).toHaveText(`Total ${pts} · Round 1 · Play 2 of 6`);
+      await page.getByRole('menuitem', { name: /^New puzzle/ }).click();      // the round's points go into the total
+      await page.click('#menu-btn');
+      await expect(page.locator('#score-now')).toHaveText('0');
+      await expect(page.locator('#score-meta')).toHaveText(`Total ${pts} · Round 2 · Play 1 of 6`);
+      await page.getByRole('menuitem', { name: /^Restart game/ }).click();     // restart wipes it
+      await page.click('#menu-btn');
+      await expect(page.locator('#score-meta')).toHaveText('Total 0 · Round 1 · Play 1 of 6');
+      await page.screenshot({ path: 'test-results/tilewise-menu-score.png' });
     });
   });
 });
