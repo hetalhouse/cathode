@@ -1,0 +1,86 @@
+/**
+ * Tilewise spike: Scrabble tiles + Wordle feedback, hung in a CathodeStage3D — a canvas board and rack (custom surfaces) and a cathode log.
+ * Query: ?curv=<-45..45> bend (default -18, concave) · ?seed=<text> fixed puzzle (default: today's) · ?decoys=<n> extra rack tiles (default 5)
+ * Type letters / Backspace / Enter, or tap the rack. After a game, Enter (or NEW) starts a fresh puzzle.
+ */
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import { CathodeStage3D } from '../src/CathodeStage3D'
+import type { StageControls } from '../src/CathodeStage3D'
+import { logContent } from '../src/panelContent'
+import type { LogEntry } from '../src/CanvasLog'
+import { addLetter, addTile, clear, curWord, newGame, play, shuffleRack, undo } from './tilewise/game'
+import type { Game } from './tilewise/game'
+import { boardContent } from './tilewise/board'
+import { BOARD_H } from './tilewise/board'
+import { RACK_W, rackContent } from './tilewise/rack'
+import type { RackAction } from './tilewise/rack'
+
+const q = new URLSearchParams(location.search)
+const curvature = Number(q.get('curv') ?? -18)
+const decoys = Number(q.get('decoys') ?? 5)
+let seedSource = q.get('seed') ?? new Date().toISOString().slice(0, 10)
+
+let game: Game = newGame(seedSource, decoys)
+let entries: LogEntry[] = []
+let plays = 0
+
+const board = boardContent(() => game)
+const rack = rackContent(() => game, onAction)
+const log = logContent({ width: RACK_W, height: 300, entries, theme: 'phosphor', formatTs: (ts) => `#${ts}` })
+
+const stage = new CathodeStage3D({
+  container: document.getElementById('stage')!,
+  controls: (camera, el) => new OrbitControls(camera, el) as unknown as StageControls,
+  cameraPosition: [0, 0, 5.2],
+  barStyle: 'cockpit',
+  displayMenu: true,
+  onPanelActivate: (id) => { const pose = stage.facingPose(id); if (pose) void stage.flyTo(pose) },
+})
+const look = { curvature }
+const BOARD_Y = 0.35          // world units; panels are 360 px per unit, so the rack hangs just under the board
+stage.addPanel({ id: 'board', title: 'Tilewise', content: board, position: [0, BOARD_Y, 0], look, controls: ['minimize'] })
+stage.addPanel({ id: 'rack', title: 'Rack', content: rack, position: [0, BOARD_Y - BOARD_H / 720 - 0.1 - rack.height / 720, 0], look, controls: ['minimize'] })
+stage.addPanel({ id: 'log', title: 'Plays', content: log, position: stage.freeSpot({ w: RACK_W, h: 300 }, { near: 'board', prefer: 'right' }).position, look, controls: ['minimize'] })
+
+const framePlay = () => { const p = stage.framePose(['board', 'rack'], { margin: 0.14 }); if (p) void stage.flyTo(p, 700) }
+const frameAll = () => { const p = stage.framePose(undefined, { margin: 0.1 }); if (p) void stage.flyTo(p, 900) }
+framePlay()
+
+function redraw() { board.redraw(); rack.redraw() }
+
+function doPlay() {
+  if (game.over) { newPuzzle(); return }
+  const gu = play(game, performance.now())
+  if (gu) {
+    plays++
+    entries = [...entries, { ts: plays, level: game.won ? 'success' : game.over ? 'error' : 'info', text: `${gu.word.toUpperCase()}  +${gu.pts}   ${gu.res.map((r) => (r === 'hit' ? '■' : r === 'near' ? '◧' : '□')).join('')}` }]
+    log.update({ entries })
+    if (game.over) setTimeout(frameAll, 1400)
+  }
+  redraw()
+}
+function newPuzzle() {
+  seedSource = `${Date.now()}-${Math.random()}`
+  game = newGame(seedSource, decoys); entries = []; plays = 0; log.update({ entries })
+  redraw(); framePlay()
+}
+function onAction(a: RackAction) {
+  if (a.type === 'tile') addTile(game, a.id)
+  else if (a.name === 'play') return doPlay()
+  else if (a.name === 'undo') undo(game)
+  else if (a.name === 'clear') clear(game)
+  else shuffleRack(game)
+  redraw()
+}
+
+window.addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return
+  if (e.key === 'Enter') { e.preventDefault(); doPlay() }
+  else if (e.key === 'Backspace') { undo(game); redraw() }
+  else if (/^[a-z]$/i.test(e.key) && !game.over) { addLetter(game, e.key.toLowerCase()); redraw() }
+})
+
+// exposed for the spec
+;(window as unknown as Record<string, unknown>).__tilewise = {
+  stage, get game() { return game }, onAction, doPlay, newPuzzle, curWord: () => curWord(game),
+}

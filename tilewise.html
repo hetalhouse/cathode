@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tilewise — cathode spike</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&display=swap" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; background: #05080a; overflow: hidden; }
+    #stage { position: fixed; inset: 0; }
+    #hud { position: fixed; left: 12px; top: 10px; color: #6ee7a7; font: 12px ui-monospace, Menlo, monospace; opacity: .8; pointer-events: none; }
+  </style>
+</head>
+<body>
+  <div id="stage"></div>
+  <div id="hud">Tilewise · type or tap tiles · Enter plays · Backspace undoes · double-click a title bar to face it · ?curv=-18 &amp;seed=x &amp;decoys=5</div>
+  <script type="module" src="/demo/tilewise.ts"></script>
+</body>
+</html>
