@@ -1,15 +1,16 @@
 /** Shared canvas drawing for Tilewise panels: the palette, the wooden tile, the rounded rect. */
+/** Synthwave to match the backdrop (indigo-black ground, hot-pink and violet grids): violet panels, ivory tiles, mint / amber / plum for the Wordle results. */
 export const C = {
-  bg: '#0b1a15', empty: '#10261f', text: '#f3ecdc', dim: '#8fa89b', good: '#b8f0c8', bad: '#ffb4a8',
-  wood: '#e9d3a3', woodEdge: '#b8975a', ink: '#2b2118',
-  hit: '#3f9a5f', hitEdge: '#2c7646', near: '#d8a23a', nearEdge: '#a97a22', miss: '#3a4a44', missEdge: '#2a3833',
-  DL: '#1d4a5e', TL: '#1f4f7f', DW: '#6b2c3b',
+  bg: '#120826', empty: '#1e1042', text: '#f2e9ff', dim: '#9d8fc8', good: '#9ff5c7', bad: '#ff8fb0',
+  wood: '#f1dcb0', woodEdge: '#c29a5b', ink: '#2b1b3a',
+  hit: '#27c9a0', hitEdge: '#169378', near: '#f5b83d', nearEdge: '#b8821f', miss: '#3b2f63', missEdge: '#2a2147',
+  DL: '#15667f', TL: '#3b3bb8', DW: '#a3226b',
 }
 export const FONT = `'Bricolage Grotesque', system-ui, sans-serif`
 
 export type TileKind = 'wood' | 'hit' | 'near' | 'miss'
 const FILL: Record<TileKind, [string, string, string]> = {
-  wood: [C.wood, C.woodEdge, C.ink], hit: [C.hit, C.hitEdge, '#fff'], near: [C.near, C.nearEdge, '#2a1d05'], miss: [C.miss, C.missEdge, '#c9d4cd'],
+  wood: [C.wood, C.woodEdge, C.ink], hit: [C.hit, C.hitEdge, '#fff'], near: [C.near, C.nearEdge, '#2a1d05'], miss: [C.miss, C.missEdge, '#c9bfe6'],
 }
 
 export function rrect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {

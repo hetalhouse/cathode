@@ -10,6 +10,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { CathodeStage3D } from '../src/CathodeStage3D'
 import type { StageControls } from '../src/CathodeStage3D'
 import { logContent } from '../src/panelContent'
+import { LOG_THEME_COLORS } from '../src/CanvasLog'
 import type { LogEntry } from '../src/CanvasLog'
 import { VALID, scoreWord, addLetter, addTile, clear, curWord, hint, newGame, play, rngFrom, shuffleRack, shuffled, undo } from './tilewise/game'
 import type { Game } from './tilewise/game'
@@ -45,7 +46,12 @@ const board = boardContent(() => game)
 const rack = rackContent(() => game, onAction)
 const help = helpContent(() => startPlaying())
 const news = newsContent(() => ({ stories, story, secret: game.secret, over: game.over, won: game.won, status: newsStatus }))
-const log = logContent({ width: RACK_W, height: 300, entries, theme: 'phosphor', formatTs: (ts) => `#${ts}` })
+// the log's own palette, registered as a theme so it matches the rest (violet panel, pink accent)
+LOG_THEME_COLORS.synthwave = {
+  bg: '#120826', text: '#f2e9ff', border: '#4a2b86', accent: '#ff5ccb', rowAlt: 'rgba(255,92,203,0.05)',
+  levelInfo: '#b79bff', levelWarn: '#f5b83d', levelError: '#ff8fb0', levelDebug: '#7d6aa8', levelSuccess: '#7dffc4', timestamp: '#8c78c0',
+}
+const log = logContent({ width: RACK_W, height: 300, entries, theme: 'synthwave' as 'phosphor', formatTs: (ts) => `#${ts}` })
 
 const stage = new CathodeStage3D({
   container: document.getElementById('stage')!,
@@ -58,20 +64,25 @@ const stage = new CathodeStage3D({
   cameraPosition: [0, 0, 5.2],
   background: BG,
   barStyle: 'cockpit',
+  barColors: {
+    bg: '#10062a', bgFocused: '#1a0b3d', line: '#4a2b86', lineFocused: '#ff5ccb', text: '#b79bff', textFocused: '#f2e9ff',
+    box: '#4a2b86', boxFocused: '#7a52d6', accent: '#ff5ccb', accentText: '#fff0fb', title: '#ff9ee6', titleFocused: '#ffd0f4',
+  },
   displayMenu: true,
   onPanelActivate: (id) => facePanel(id),
   onPanelControl: (id, control) => onControl(id, control),
 })
 const look = { curvature }
+const FRAME = '#7a3fd0'          // the violet frame round each panel
 const BOARD_Y = 0.35          // world units; panels are 360 px per unit
 // one flat wall, z = 0, no rotation:   [ rules ] [ board ] [ plays ]      rack hangs centred under the board
 const COL = RACK_W / 360 + 0.14                       // column pitch: a panel's width + a gap
 const boardTop = BOARD_Y + BOARD_H / 720
-stage.addPanel({ id: 'board', title: 'Tilewise', content: board, position: [0, BOARD_Y, 0], look, border: true, controls: ['maximize'] })
-stage.addPanel({ id: 'help', title: 'How to win', content: help, position: [-COL, boardTop - HELP_H / 720, 0], look, border: true, controls: ['maximize'] })
-stage.addPanel({ id: 'rack', title: 'Rack', content: rack, position: [0, BOARD_Y - BOARD_H / 720 - 0.1 - rack.height / 720, 0], look, border: true, controls: ['maximize'] })
-stage.addPanel({ id: 'log', title: 'Plays', content: log, position: [COL, boardTop - 300 / 720, 0], look, border: true, controls: ['maximize'] })
-stage.addPanel({ id: 'news', title: 'In the news', content: news, position: [COL, boardTop - 300 / 360 - 0.1 - NEWS_H / 720, 0], look, border: true, controls: ['maximize'] })
+stage.addPanel({ id: 'board', title: 'Tilewise', content: board, position: [0, BOARD_Y, 0], look, border: FRAME, controls: ['maximize'] })
+stage.addPanel({ id: 'help', title: 'How to win', content: help, position: [-COL, boardTop - HELP_H / 720, 0], look, border: FRAME, controls: ['maximize'] })
+stage.addPanel({ id: 'rack', title: 'Rack', content: rack, position: [0, BOARD_Y - BOARD_H / 720 - 0.1 - rack.height / 720, 0], look, border: FRAME, controls: ['maximize'] })
+stage.addPanel({ id: 'log', title: 'Plays', content: log, position: [COL, boardTop - 300 / 720, 0], look, border: FRAME, controls: ['maximize'] })
+stage.addPanel({ id: 'news', title: 'In the news', content: news, position: [COL, boardTop - 300 / 360 - 0.1 - NEWS_H / 720, 0], look, border: FRAME, controls: ['maximize'] })
 
 // the moving world behind the wall; it keeps the stage repainting, so it pauses with the tab and eases off for reduced-motion
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches

@@ -51,7 +51,7 @@ export function rackContent(getGame: () => Game, onAction: (a: RackAction) => vo
         const enabled = b.name === 'play' ? g.over || g.cur.length === 5 : b.name === 'shuffle' ? !g.over : b.name === 'hint' ? !g.over && g.hints < MAX_HINTS : !g.over && g.cur.length > 0
         const primary = b.name === 'play'
         ctx.globalAlpha = enabled ? 1 : 0.35
-        ctx.fillStyle = primary ? C.wood : hover === b.name && enabled ? '#24503f' : '#1d4238'
+        ctx.fillStyle = primary ? C.wood : hover === b.name && enabled ? '#4a2d8c' : '#2e1a63'
         rrect(ctx, b.x, b.y, b.w, b.h, 8); ctx.fill()
         ctx.fillStyle = primary ? C.ink : C.text; ctx.font = `700 11px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
         ctx.fillText(label[b.name], b.x + b.w / 2, b.y + b.h / 2 + 1)
