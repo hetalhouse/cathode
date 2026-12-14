@@ -305,4 +305,138 @@ test.describe('Tilewise: look', () => {
     });
   });
 
+
+  test.describe('Tilewise: end of a round', () => {
+    const cam = (page: Page) => page.evaluate(() => { const c = (window as any).__tilewise.stage.camera.position; return { x: +c.x.toFixed(2), y: +c.y.toFixed(2), z: +c.z.toFixed(2) }; });
+    const clickSecret = async (page: Page) => {
+      const g = await tw(page).game(); const used = new Set<number>();
+      for (const ch of g.secret) { const i = g.rack.findIndex((t, k) => t.ch === ch && !used.has(k)); used.add(i); await tileAt(page, i); }
+      await button(page, 'play');
+    };
+
+    test('a win: stars warp forward, then the camera is at Play View and a NEW puzzle is up', async ({ page }) => {
+      await open(page, '&seed=spike&curv=-18&skip=1&winms=1500');
+      const play = await cam(page); const first = await tw(page).game();
+      await page.evaluate(() => (window as any).__tilewise.facePanel('board')); await page.waitForTimeout(1000);   // the player had zoomed in on a panel
+      expect((await cam(page)).z).toBeLessThan(play.z - 0.2);
+      await page.evaluate(() => (window as any).__tilewise.goBack()); await page.waitForTimeout(900);
+      await clickSecret(page);
+      await page.waitForTimeout(400);
+      expect((await tw(page).game()).won).toBe(true);
+      expect(await page.evaluate(() => (window as any).__tilewise.warping), 'warp speed while the result shows').toBe(true);
+      await page.waitForTimeout(2600);   // 1.5 s of warp, then the next puzzle
+      const next = await tw(page).game();
+      expect(next.over, 'a fresh puzzle').toBe(false); expect(next.plays).toBe(0); expect(next.cur).toEqual([]);
+      expect(await page.evaluate(() => (window as any).__tilewise.round)).toBe(2);
+      expect(await page.evaluate(() => (window as any).__tilewise.warping), 'warp has settled').toBe(false);
+      const end = await cam(page);
+      expect(end.z, 'back at Play View, not pulled out to the whole wall').toBeCloseTo(play.z, 1); expect(end.y).toBeCloseTo(play.y, 1);
+      expect(first.secret === next.secret && first.rack.map((t) => t.ch).join('') === next.rack.map((t) => t.ch).join(''), 'a different puzzle').toBe(false);
+      // a second round can be played straight away
+      await clickSecret(page); await page.waitForTimeout(400);
+      expect((await tw(page).game()).won, 'round 2 is winnable').toBe(true);
+    });
+
+    test('pressing NEW during the win does not start a second puzzle', async ({ page }) => {
+      await open(page, '&seed=spike&curv=-18&skip=1&winms=1500');
+      await clickSecret(page); await page.waitForTimeout(300);
+      await button(page, 'play');                       // NEW, before the timer
+      await page.waitForTimeout(2200);
+      expect(await page.evaluate(() => (window as any).__tilewise.round), 'exactly one new puzzle').toBe(2);
+    });
+
+    test('a loss: back to Play View, the answer stays up and no new puzzle starts by itself', async ({ page }) => {
+      await open(page, '&seed=spike&curv=-18&skip=1&winms=1500&decoys=10');
+      const play = await cam(page);
+      const words = await page.evaluate(() => {
+        const t = (window as any).__tilewise, g = t.game, out: string[] = [];
+        for (const w of t.rules.VALID) { if (w === g.secret) continue; const pool = g.rack.map((x: any) => x.ch); let ok = true; for (const c of w) { const i = pool.indexOf(c); if (i < 0) { ok = false; break } pool.splice(i, 1) } if (ok) out.push(w); if (out.length >= 6) break }
+        return out;
+      });
+      expect(words.length).toBe(6);
+      await page.evaluate(() => (window as any).__tilewise.facePanel('log'));   // zoomed in on a panel when the round ends
+      for (const w of words) { await page.keyboard.type(w); await page.keyboard.press('Enter'); await page.waitForTimeout(100); }
+      await page.waitForTimeout(2600);
+      const g = await tw(page).game();
+      expect(g.over && !g.won).toBe(true); expect(g.message).toMatch(/Out of plays/);
+      expect(await page.evaluate(() => (window as any).__tilewise.round), 'no automatic new puzzle after a loss').toBe(1);
+      const end = await cam(page); expect(end.z).toBeCloseTo(play.z, 1);
+    });
+  });
+
+  test.describe('Tilewise: the menu', () => {
+    const pick = async (page: Page, label: string) => { await page.click('#menu-btn'); await page.getByRole('menuitem', { name: new RegExp('^' + label) }).click(); };
+    const inView = (page: Page, id: string) => page.evaluate((i) => { const p = (window as any).__tilewise.stage.clientPointForContent(i, 170, 120); return !!p && p.x > 0 && p.x < innerWidth && p.y > 0 && p.y < innerHeight; }, id);
+
+    test('a Menu button in the top-right corner opens a list of five actions; Esc closes it', async ({ page }) => {
+      await open(page);
+      const b = (await page.locator('#menu-btn').boundingBox())!;
+      expect(b.x + b.width, 'right edge').toBeGreaterThan(1280 - 24); expect(b.y, 'top edge').toBeLessThan(24);
+      await page.click('#menu-btn');
+      await expect(page.getByRole('menuitem')).toHaveCount(5);
+      expect(await page.locator('#menu-btn').getAttribute('aria-expanded')).toBe('true');
+      await page.keyboard.press('Escape');
+      await expect(page.locator('#menu-list')).toBeHidden();
+      expect(await page.locator('#menu-btn').getAttribute('aria-expanded')).toBe('false');
+      await page.click('#menu-btn'); await page.mouse.click(600, 400);          // clicking away closes it too
+      await expect(page.locator('#menu-list')).toBeHidden();
+    });
+
+    test('Play view and Whole wall move the camera (on a phone the whole wall shows every panel)', async ({ browser }) => {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+      const page = await ctx.newPage(); await open(page);
+      expect(await inView(page, 'help'), 'the rules are off to the side in Play View').toBe(false);
+      await pick(page, 'Whole wall'); await page.waitForTimeout(1300);
+      for (const id of ['board', 'rack', 'help', 'log', 'news']) expect(await inView(page, id), `${id} is on screen in the whole wall`).toBe(true);
+      await pick(page, 'Play view'); await page.waitForTimeout(1300);
+      expect(await inView(page, 'help')).toBe(false); expect(await inView(page, 'board')).toBe(true);
+      await pick(page, 'Rules'); await page.waitForTimeout(1300);
+      expect(await inView(page, 'help'), 'the rules panel is in view').toBe(true);
+      // the corner button stays clear of the board (including its title bar) on a phone
+      const mb = (await page.locator('#menu-btn').boundingBox())!;
+      await pick(page, 'Play view'); await page.waitForTimeout(1300);
+      const geo = await page.evaluate(() => { const s = (window as any).__tilewise.stage, a = s.clientPointForContent('board', 172, 0), c = s.clientPointForContent('board', 172, 100); return { top: a.y, per100: c.y - a.y }; });
+      const barTop = geo.top - 28 * (geo.per100 / 100);          // the title bar is 28 content-px tall
+      expect(mb.y + mb.height, `the Menu button (bottom ${mb.y + mb.height}) must end above the board's title bar (top ${barTop.toFixed(0)})`).toBeLessThanOrEqual(barTop + 1);
+      await page.click('#menu-btn');
+      const lb = (await page.locator('#menu-list').boundingBox())!;
+      expect(lb.x).toBeGreaterThanOrEqual(0); expect(lb.x + lb.width).toBeLessThanOrEqual(390);
+      await page.screenshot({ path: 'test-results/tilewise-menu-phone.png' });
+      await ctx.close();
+    });
+
+    test('Play view brings you back from a zoomed-in panel', async ({ page }) => {
+      await open(page);
+      const z = () => page.evaluate(() => +(window as any).__tilewise.stage.camera.position.z.toFixed(2));
+      const start = await z();
+      await page.evaluate(() => (window as any).__tilewise.facePanel('board')); await page.waitForTimeout(1000);
+      expect(await z()).toBeLessThan(start - 0.2);
+      await pick(page, 'Play view'); await page.waitForTimeout(1000);
+      expect(await z()).toBeCloseTo(start, 1);
+    });
+
+    test('New puzzle starts another one (keeps the log); Restart game wipes the log and starts round 1', async ({ page }) => {
+      await open(page, '&seed=spike&curv=-18&skip=1&decoys=10');
+      const words = await page.evaluate(() => { const t = (window as any).__tilewise, g = t.game; for (const w of t.rules.VALID) { if (w === g.secret) continue; const pool = g.rack.map((x: any) => x.ch); let ok = true; for (const c of w) { const i = pool.indexOf(c); if (i < 0) { ok = false; break } pool.splice(i, 1) } if (ok) return w } return '' });
+      await page.keyboard.type(words); await page.keyboard.press('Enter'); await page.waitForTimeout(200);
+      const len = () => page.evaluate(() => (window as any).__tilewise.entries.length), round = () => page.evaluate(() => (window as any).__tilewise.round);
+      expect(await len()).toBe(1); expect(await round()).toBe(1);
+      await pick(page, 'New puzzle');
+      expect(await round()).toBe(2); expect((await tw(page).game()).plays).toBe(0); expect(await len(), 'the log keeps round 1 and adds a divider').toBe(2);
+      await pick(page, 'Restart game');
+      expect(await round(), 'back to round 1').toBe(1); expect(await len(), 'only the round-1 divider').toBe(1);
+      expect((await tw(page).game()).plays).toBe(0);
+    });
+
+    test('Enter on a menu item runs the item and does NOT also play the word being built', async ({ page }) => {
+      await open(page, '&seed=spike&curv=-18&skip=1&decoys=10');
+      const w = await page.evaluate(() => { const t = (window as any).__tilewise, g = t.game; for (const x of t.rules.VALID) { if (x === g.secret) continue; const pool = g.rack.map((y: any) => y.ch); let ok = true; for (const c of x) { const i = pool.indexOf(c); if (i < 0) { ok = false; break } pool.splice(i, 1) } if (ok) return x } return '' });
+      await page.keyboard.type(w); expect((await tw(page).game()).cur.length).toBe(5);
+      await page.click('#menu-btn'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter');   // "Whole wall"
+      await page.waitForTimeout(300);
+      const g = await tw(page).game();
+      expect(g.plays, 'the word was not played').toBe(0); expect(g.cur.length, 'the tiles are still placed').toBe(5);
+      await expect(page.locator('#menu-list')).toBeHidden();
+    });
+  });
 });

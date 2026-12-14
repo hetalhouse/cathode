@@ -18,6 +18,8 @@ export interface Backdrop {
   pulse(strength?: number): void
   /** hold the stars at warp speed (streaks) — a win */
   warp(on: boolean): void
+  /** true while the stars are held at (or easing toward) warp speed */
+  readonly warping: boolean
   dispose(): void
 }
 
@@ -91,6 +93,7 @@ export function createBackdrop(scene: THREE.Scene, opts: { reduceMotion?: boolea
     },
     pulse(strength = 1) { if (!calm) kick = Math.min(3, kick + strength) },
     warp(on) { warpTarget = on && !calm ? 1 : 0 },
+    get warping() { return warpTarget > 0 },
     dispose() { scene.remove(group); dotGeo.dispose(); segGeo.dispose(); sprite.dispose(); scene.fog = null },
   }
 }
