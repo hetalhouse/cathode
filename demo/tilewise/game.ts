@@ -27,21 +27,23 @@ export interface Game {
   hints: number; clue: string | null; reveals: number[]
 }
 
-function rngFrom(str: string): () => number {
+export function rngFrom(str: string): () => number {
   let h = 1779033703 ^ str.length
   for (let i = 0; i < str.length; i++) { h = Math.imul(h ^ str.charCodeAt(i), 3432918353); h = (h << 13) | (h >>> 19) }
   let a = h >>> 0
   return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }
 }
-function shuffled<T>(arr: T[], r: () => number): T[] {
+export function shuffled<T>(arr: T[], r: () => number): T[] {
   const a = arr.slice()
   for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]] }
   return a
 }
 
-export function newGame(seed: string, decoys = 5): Game {
+/** `forcedSecret`: use this 5-letter word (e.g. one taken from today's headlines) instead of drawing from the built-in list */
+export function newGame(seed: string, decoys = 5, forcedSecret?: string): Game {
   const r = rngFrom(seed + '|' + decoys)
-  const secret = ANSWERS[Math.floor(r() * ANSWERS.length)]
+  const drawn = ANSWERS[Math.floor(r() * ANSWERS.length)]
+  const secret = forcedSecret && /^[a-z]{5}$/.test(forcedSecret) ? forcedSecret : drawn
   const extra: string[] = []
   while (extra.length < decoys) extra.push(BAG[Math.floor(r() * BAG.length)])
   const rack = shuffled([...secret, ...extra], r).map((ch, id) => ({ id, ch }))
@@ -118,7 +120,7 @@ export function hint(g: Game): boolean {
   if (g.over) return false
   if (g.hints >= MAX_HINTS) { g.message = 'No more hints for this puzzle.'; g.tone = 'bad'; return false }
   const cost = hintCost(g)
-  if (g.hints === 0) { g.clue = CLUES[g.secret] ?? 'No clue for this one.'; g.message = `Clue shown (-${cost} points).` }
+  if (g.hints === 0) { g.clue = CLUES[g.secret] ?? `It starts with ${g.secret[0].toUpperCase()}.`; g.message = `Clue shown (-${cost} points).` }
   else {
     const open = [0, 1, 2, 3, 4].filter((i) => !g.reveals.includes(i))
     const i = open[Math.floor(Math.random() * open.length)]; g.reveals.push(i)

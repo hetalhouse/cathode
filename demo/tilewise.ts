@@ -2,7 +2,8 @@
  * Tilewise spike: Scrabble tiles + Wordle feedback, hung in a CathodeStage3D — a canvas board and rack (custom surfaces) and a cathode log.
  * The panels hang on ONE flat vertical wall (a classic layout: rules | board over rack | plays); the camera looks straight at it
  * and only zooms (wheel, toward the cursor; Esc pulls back to the whole wall) while a starfield and scrolling grids move behind.
- * Query: ?skip=1 skips the rules panel · ?curv=<-45..45> bend (default -18, concave) · ?seed=<text> fixed puzzle (default: today's) · ?decoys=<n> extra rack tiles (default 5)
+ * The secret word comes from today's headlines (Wikipedia "In the news"); it is blanked out in the IN THE NEWS panel. Offline / ?seed= falls back to the word list.
+ * Query: ?skip=1 skips the rules panel · ?curv=<-45..45> bend (default +18: convex, a bulging CRT; negative = concave dish) · ?seed=<text> fixed puzzle (default: today's) · ?decoys=<n> extra rack tiles (default 5) · ?news=0 turns today's headlines off (a ?seed= puzzle does too; ?news=1 forces them on)
  * Type letters / Backspace / Enter, or tap the rack. After a game, Enter (or NEW) starts a fresh puzzle.
  */
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
@@ -10,27 +11,40 @@ import { CathodeStage3D } from '../src/CathodeStage3D'
 import type { StageControls } from '../src/CathodeStage3D'
 import { logContent } from '../src/panelContent'
 import type { LogEntry } from '../src/CanvasLog'
-import { addLetter, addTile, clear, curWord, hint, newGame, play, shuffleRack, undo } from './tilewise/game'
+import { VALID, addLetter, addTile, clear, curWord, hint, newGame, play, rngFrom, shuffleRack, shuffled, undo } from './tilewise/game'
 import type { Game } from './tilewise/game'
 import { boardContent } from './tilewise/board'
 import { BOARD_H } from './tilewise/board'
 import { BG, createBackdrop } from './tilewise/backdrop'
 import { HELP_H, helpContent } from './tilewise/help'
+import { NEWS_H, newsContent } from './tilewise/newsPanel'
+import { candidates, fetchHeadlines } from './tilewise/news'
+import type { Candidate } from './tilewise/news'
 import { RACK_W, rackContent } from './tilewise/rack'
 import type { RackAction } from './tilewise/rack'
 
 const q = new URLSearchParams(location.search)
-const curvature = Number(q.get('curv') ?? -18)
+const curvature = Number(q.get('curv') ?? 18)      // convex by default: a bulging CRT picture inside a square bezel
 const decoys = Number(q.get('decoys') ?? 5)
 let seedSource = q.get('seed') ?? new Date().toISOString().slice(0, 10)
 
-let game: Game = newGame(seedSource, decoys)
+// today's news: headlines + the pool of puzzle words found in them (empty until the feed answers, or forever offline)
+const useNews = q.get('news') === '1' || (q.get('news') !== '0' && !q.has('seed'))
+const dateKey = new Date().toISOString().slice(0, 10)
+let stories: string[] = []
+let pool: Candidate[] = []
+let poolAt = 0
+let story = -1                                   // which headline the current secret came from (-1: the word list)
+let newsStatus = useNews ? 'Loading today’s headlines…' : 'Headlines are off for this fixed puzzle (?seed= / ?news=0).'
+function puzzleFrom(c: Candidate | undefined) { story = c ? c.story : -1; return newGame(seedSource, decoys, c?.word) }
+let game: Game = puzzleFrom(undefined)
 let entries: LogEntry[] = []
 let plays = 0
 
 const board = boardContent(() => game)
 const rack = rackContent(() => game, onAction)
 const help = helpContent(() => startPlaying())
+const news = newsContent(() => ({ stories, story, secret: game.secret, over: game.over, won: game.won, status: newsStatus }))
 const log = logContent({ width: RACK_W, height: 300, entries, theme: 'phosphor', formatTs: (ts) => `#${ts}` })
 
 const stage = new CathodeStage3D({
@@ -53,10 +67,11 @@ const BOARD_Y = 0.35          // world units; panels are 360 px per unit
 // one flat wall, z = 0, no rotation:   [ rules ] [ board ] [ plays ]      rack hangs centred under the board
 const COL = RACK_W / 360 + 0.14                       // column pitch: a panel's width + a gap
 const boardTop = BOARD_Y + BOARD_H / 720
-stage.addPanel({ id: 'board', title: 'Tilewise', content: board, position: [0, BOARD_Y, 0], look, controls: ['maximize'] })
-stage.addPanel({ id: 'help', title: 'How to win', content: help, position: [-COL, boardTop - HELP_H / 720, 0], look, controls: ['maximize'] })
-stage.addPanel({ id: 'rack', title: 'Rack', content: rack, position: [0, BOARD_Y - BOARD_H / 720 - 0.1 - rack.height / 720, 0], look, controls: ['maximize'] })
-stage.addPanel({ id: 'log', title: 'Plays', content: log, position: [COL, boardTop - 300 / 720, 0], look, controls: ['maximize'] })
+stage.addPanel({ id: 'board', title: 'Tilewise', content: board, position: [0, BOARD_Y, 0], look, border: true, controls: ['maximize'] })
+stage.addPanel({ id: 'help', title: 'How to win', content: help, position: [-COL, boardTop - HELP_H / 720, 0], look, border: true, controls: ['maximize'] })
+stage.addPanel({ id: 'rack', title: 'Rack', content: rack, position: [0, BOARD_Y - BOARD_H / 720 - 0.1 - rack.height / 720, 0], look, border: true, controls: ['maximize'] })
+stage.addPanel({ id: 'log', title: 'Plays', content: log, position: [COL, boardTop - 300 / 720, 0], look, border: true, controls: ['maximize'] })
+stage.addPanel({ id: 'news', title: 'In the news', content: news, position: [COL, boardTop - 300 / 360 - 0.1 - NEWS_H / 720, 0], look, border: true, controls: ['maximize'] })
 
 // the moving world behind the wall; it keeps the stage repainting, so it pauses with the tab and eases off for reduced-motion
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -85,7 +100,7 @@ function startPlaying() { framePlay() }      // the rules stay on the wall, just
 if (skip) startPlaying()
 else { const pose = stage.facingPose('help', { margin: 0.1 }); if (pose) void stage.flyTo(pose, 700) }   // open on the rules; START flies to the game
 
-function redraw() { board.redraw(); rack.redraw() }
+function redraw() { board.redraw(); rack.redraw(); news.redraw() }
 
 function doPlay() {
   if (game.over) { newPuzzle(); return }
@@ -96,13 +111,17 @@ function doPlay() {
     log.update({ entries })
     backdrop.pulse()
     if (game.won) { backdrop.warp(true); setTimeout(() => backdrop.warp(false), 3200) }
+    if (game.over && story >= 0) {
+      entries = [...entries, { ts: plays, level: 'info', text: `${game.secret.toUpperCase()} — ${stories[story]}` }]
+      log.update({ entries })
+    }
     if (game.over) setTimeout(frameAll, 1400)
   }
   redraw()
 }
 function newPuzzle() {
   seedSource = `${Date.now()}-${Math.random()}`
-  game = newGame(seedSource, decoys); entries = []; plays = 0; log.update({ entries })
+  game = puzzleFrom(pool.length ? pool[poolAt++ % pool.length] : undefined); entries = []; plays = 0; log.update({ entries })
   backdrop.warp(false); redraw(); framePlay()
 }
 function onAction(a: RackAction) {
@@ -126,7 +145,23 @@ window.addEventListener('keydown', (e) => {
   else if (/^[a-z]$/i.test(e.key) && !game.over) { addLetter(game, e.key.toLowerCase()); redraw() }
 })
 
+// Fetch today's headlines. If the player hasn't started yet, swap the first puzzle for a news puzzle; otherwise it starts with the next one.
+async function loadNews(doFetch?: typeof fetch) {
+  try {
+    stories = await fetchHeadlines(new Date(), 4500, doFetch)
+    pool = shuffled(candidates(stories, VALID), rngFrom(`news|${dateKey}`))
+    newsStatus = ''
+    if (!pool.length) { newsStatus = 'No usable words in today’s headlines — playing with the built-in word list.'; stories = []; news.redraw(); return }
+    if (!game.guesses.length && !game.cur.length && !game.hints) { game = puzzleFrom(pool[poolAt++ % pool.length]); redraw() }
+    else news.redraw()
+  } catch (e) {
+    newsStatus = 'Couldn’t reach today’s headlines — playing with the built-in word list.'; stories = []; news.redraw()
+    console.info('tilewise: headlines unavailable', e)
+  }
+}
+if (useNews) void loadNews()
+
 // exposed for the spec
 ;(window as unknown as Record<string, unknown>).__tilewise = {
-  stage, backdrop, onControl, facePanel, goBack, get faced() { return faced }, get game() { return game }, onAction, doPlay, newPuzzle, curWord: () => curWord(game),
+  stage, backdrop, onControl, facePanel, goBack, get faced() { return faced }, get game() { return game }, onAction, doPlay, newPuzzle, curWord: () => curWord(game), get story() { return story }, get stories() { return stories }, get pool() { return pool }, get newsStatus() { return newsStatus },
 }
