@@ -4,7 +4,7 @@ import { surfaceContent } from '../../src/panelContent'
 import type { PanelContent } from '../../src/panelContent'
 import { C, FONT, clearTo, drawTile, rrect } from './paint'
 
-export const HELP_W = 344, HELP_H = 668
+export const HELP_W = 344, HELP_H = 740
 const P = 18
 const START = { x: P, y: HELP_H - P - 40, w: HELP_W - 2 * P, h: 40 }
 
@@ -39,7 +39,7 @@ export function helpContent(onStart: () => void): PanelContent {
       heading('POINTS')
       para('Every play scores its tile values, like Scrabble. Premium squares are scattered at random across the board, and your word scores on the row you play it: DL doubles a letter, TL triples it, DW doubles the word. Win early for +30 per unused play.')
       heading('STUCK?')
-      para('Press HINT: a written clue (-10 points), then up to two letters revealed (-20 each).', C.good)
+      para('You start with a free hint: the clue under the board. Still stuck? Press HINT to reveal a letter in its spot (-20 points each, up to two).', C.good)
 
       const b = START
       ctx.fillStyle = hover ? '#f2dfb4' : C.wood; rrect(ctx, b.x, b.y, b.w, b.h, 8); ctx.fill()

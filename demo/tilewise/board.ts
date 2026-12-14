@@ -2,7 +2,7 @@
 import { CathodeSurface } from '../../src/CathodeSurface'
 import { surfaceContent } from '../../src/panelContent'
 import type { PanelContent } from '../../src/panelContent'
-import { MAX_PLAYS, PTS, tileById } from './game'
+import { MAX_HINTS, MAX_PLAYS, PTS, tileById } from './game'
 import type { Game } from './game'
 import { C, FONT, clearTo, drawTile, rrect } from './paint'
 
@@ -61,8 +61,8 @@ export function boardContent(getGame: () => Game): PanelContent & { redraw(): vo
       ctx.fillStyle = g.tone === 'good' ? C.good : g.tone === 'bad' ? C.bad : C.dim
       ctx.fillText(g.message, BOARD_W / 2, sy)
       // the clue, once asked for
-      if (g.clue) { ctx.fillStyle = C.wood; ctx.font = `500 13px ${FONT}`; ctx.fillText(`CLUE  ${g.clue}`, BOARD_W / 2, sy + 28) }
-      else if (!g.over) { ctx.fillStyle = C.dim; ctx.globalAlpha = 0.7; ctx.font = `500 12px ${FONT}`; ctx.fillText('Stuck? Press HINT for a clue.', BOARD_W / 2, sy + 28); ctx.globalAlpha = 1 }
+      if (g.clue) { ctx.fillStyle = C.wood; ctx.font = `500 13px ${FONT}`; ctx.fillText(`Hint: ${g.clue}`, BOARD_W / 2, sy + 26) }
+      if (!g.over && g.hints < MAX_HINTS) { ctx.fillStyle = C.dim; ctx.globalAlpha = 0.7; ctx.font = `500 12px ${FONT}`; ctx.fillText('Still stuck? HINT reveals a letter (-20).', BOARD_W / 2, sy + 46); ctx.globalAlpha = 1 }
     },
   })
 

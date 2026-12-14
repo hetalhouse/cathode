@@ -25,7 +25,7 @@ export interface Game {
   guesses: Guess[]; cur: number[]
   score: number; over: boolean; won: boolean
   message: string; tone: '' | 'good' | 'bad'
-  /** hints taken: the written clue first, then revealed letters (secret positions) */
+  /** hints taken (letter reveals, paid); `clue` is the free hint the puzzle starts with */
   hints: number; clue: string | null; reveals: number[]
 }
 
@@ -65,7 +65,7 @@ export function newGame(seed: string, decoys = 5, forcedSecret?: string): Game {
   while (extra.length < decoys) extra.push(BAG[Math.floor(r() * BAG.length)])
   const rack = shuffled([...secret, ...extra], r).map((ch, id) => ({ id, ch }))
   const pm = premiumBoard(r)
-  return { secret, rack, pm, guesses: [], cur: [], score: 0, over: false, won: false, message: 'Spell any 5-letter word from the rack.', tone: '', hints: 0, clue: null, reveals: [] }
+  return { secret, rack, pm, guesses: [], cur: [], score: 0, over: false, won: false, message: 'Spell a 5-letter word. Free hint below.', tone: '', hints: 0, clue: clueFor(secret), reveals: [] }
 }
 
 export const tileById = (g: Game, id: number) => g.rack.find((t) => t.id === id)!
@@ -128,21 +128,21 @@ export function play(g: Game, now: number): Guess | null {
   return gu
 }
 
-export const MAX_HINTS = 3
-export const CLUE_COST = 10, REVEAL_COST = 20
-export const hintCost = (g: Game) => (g.hints === 0 ? CLUE_COST : REVEAL_COST)
+/** the written clue every puzzle starts with, free; words without one (e.g. from a headline) get their first letter */
+export const clueFor = (word: string) => CLUES[word] ?? `It starts with ${word[0].toUpperCase()}.`
 
-/** Hint 1: a written clue (-10). Hints 2-3: reveal one letter of the secret in its spot (-20 each). Score never goes below 0. */
+export const MAX_HINTS = 2
+export const REVEAL_COST = 20
+export const hintCost = () => REVEAL_COST
+
+/** The puzzle STARTS with a free written clue. HINT then reveals one letter of the secret in its spot (-20 each, up to two). Score never goes below 0. */
 export function hint(g: Game): boolean {
   if (g.over) return false
   if (g.hints >= MAX_HINTS) { g.message = 'No more hints for this puzzle.'; g.tone = 'bad'; return false }
-  const cost = hintCost(g)
-  if (g.hints === 0) { g.clue = CLUES[g.secret] ?? `It starts with ${g.secret[0].toUpperCase()}.`; g.message = `Clue shown (-${cost} points).` }
-  else {
-    const open = [0, 1, 2, 3, 4].filter((i) => !g.reveals.includes(i))
-    const i = open[Math.floor(Math.random() * open.length)]; g.reveals.push(i)
-    g.message = `Letter ${i + 1} is ${g.secret[i].toUpperCase()} (-${cost} points).`
-  }
+  const cost = hintCost()
+  const open = [0, 1, 2, 3, 4].filter((i) => !g.reveals.includes(i))
+  const i = open[Math.floor(Math.random() * open.length)]; g.reveals.push(i)
+  g.message = `Letter ${i + 1} is ${g.secret[i].toUpperCase()} (-${cost} points).`
   g.hints++; g.score = Math.max(0, g.score - cost); g.tone = ''
   return true
 }

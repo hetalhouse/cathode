@@ -8,23 +8,15 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&display=swap" />
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-    html, body { height: 100%; background: #05080a; overflow: hidden; }
+    html, body { height: 100%; background: #07040f; overflow: hidden; }
     #stage { position: fixed; inset: 0; }
-    #views { position: fixed; right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); display: flex; gap: 8px; }
-    #views button { font: 600 13px system-ui, sans-serif; color: #e9d3a3; background: rgba(16,38,31,.88); border: 1px solid #2f5a4d; border-radius: 8px; padding: 12px 14px; min-height: 44px; cursor: pointer; }
-    #views button:hover { background: #24503f; }
-    #views button:focus-visible { outline: 2px solid #7fb4d6; outline-offset: 2px; }
     @media (max-width: 720px) { #hud { display: none; } }
-    #gostatus { position: fixed; left: max(12px, env(safe-area-inset-left)); bottom: max(12px, env(safe-area-inset-bottom)); font: 600 12px system-ui, sans-serif; color: #e9d3a3; background: rgba(16,8,28,.8); border: 1px solid #4b2f73; border-radius: 8px; padding: 8px 12px; }
-    #gostatus[data-kind="live"] { color: #7dffc4; } #gostatus[data-kind="sample"] { color: #ffb86b; }
-    #hud { position: fixed; left: 12px; top: 10px; color: #6ee7a7; font: 12px ui-monospace, Menlo, monospace; opacity: .8; pointer-events: none; }
+    #hud { position: fixed; left: 12px; top: 10px; color: #ff9ee6; font: 12px ui-monospace, Menlo, monospace; opacity: .8; pointer-events: none; }
   </style>
 </head>
 <body>
   <div id="stage"></div>
   <div id="hud">Tilewise · type or tap tiles · Enter plays · Backspace undoes · scroll zooms toward the cursor · double-click a title bar to zoom to it, double-click again (or Esc) to go back</div>
-  <div id="gostatus" hidden role="status"></div>
-  <div id="views"><button id="view-play" type="button">Play view</button><button id="view-wall" type="button">Whole wall</button></div>
   <script type="module" src="/demo/tilewise.ts"></script>
 </body>
 </html>

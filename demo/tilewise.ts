@@ -3,7 +3,6 @@
  * The panels hang on ONE flat vertical wall (a classic layout: rules | board over rack | plays); the camera looks straight at it
  * and only zooms (wheel, toward the cursor; Esc pulls back to the whole wall) while a starfield and scrolling grids move behind.
  * The secret word comes from today's headlines (Wikipedia "In the news"); it is blanked out in the IN THE NEWS panel. Offline / ?seed= falls back to the word list.
- * Behind it, live Go games from online-go.com lie flat on the grid floor and drift toward you (?go=sample for offline sample games, ?go=0 for none).
  * Query: ?skip=1 skips the rules panel · ?curv=<-45..45> bend (default +18: convex, a bulging CRT; negative = concave dish) · ?seed=<text> fixed puzzle (default: today's) · ?decoys=<n> extra rack tiles (default 5) · ?news=0 turns today's headlines off (a ?seed= puzzle does too; ?news=1 forces them on)
  * Type letters / Backspace / Enter, or tap the rack. After a game, Enter (or NEW) starts a fresh puzzle.
  */
@@ -11,14 +10,13 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { CathodeStage3D } from '../src/CathodeStage3D'
 import type { StageControls } from '../src/CathodeStage3D'
 import { logContent } from '../src/panelContent'
+import { LOG_THEME_COLORS } from '../src/CanvasLog'
 import type { LogEntry } from '../src/CanvasLog'
 import { VALID, scoreWord, addLetter, addTile, clear, curWord, hint, newGame, play, rngFrom, shuffleRack, shuffled, undo } from './tilewise/game'
 import type { Game } from './tilewise/game'
 import { boardContent } from './tilewise/board'
 import { BOARD_H } from './tilewise/board'
-import { BG, FLOOR_Y, createBackdrop } from './tilewise/backdrop'
-import { createGoFloor } from './tilewise/go/floor'
-import { GoGame, fromGameData } from './tilewise/go/go'
+import { BG, createBackdrop } from './tilewise/backdrop'
 import { HELP_H, helpContent } from './tilewise/help'
 import { NEWS_H, newsContent } from './tilewise/newsPanel'
 import { candidates, fetchHeadlines } from './tilewise/news'
@@ -48,7 +46,12 @@ const board = boardContent(() => game)
 const rack = rackContent(() => game, onAction)
 const help = helpContent(() => startPlaying())
 const news = newsContent(() => ({ stories, story, secret: game.secret, over: game.over, won: game.won, status: newsStatus }))
-const log = logContent({ width: RACK_W, height: 300, entries, theme: 'phosphor', formatTs: (ts) => `#${ts}` })
+// the log's own palette, registered as a theme so it matches the rest (violet panel, pink accent)
+LOG_THEME_COLORS.synthwave = {
+  bg: '#120826', text: '#f2e9ff', border: '#4a2b86', accent: '#ff5ccb', rowAlt: 'rgba(255,92,203,0.05)',
+  levelInfo: '#b79bff', levelWarn: '#f5b83d', levelError: '#ff8fb0', levelDebug: '#7d6aa8', levelSuccess: '#7dffc4', timestamp: '#8c78c0',
+}
+const log = logContent({ width: RACK_W, height: 300, entries, theme: 'synthwave' as 'phosphor', formatTs: (ts) => `#${ts}` })
 
 const stage = new CathodeStage3D({
   container: document.getElementById('stage')!,
@@ -61,32 +64,31 @@ const stage = new CathodeStage3D({
   cameraPosition: [0, 0, 5.2],
   background: BG,
   barStyle: 'cockpit',
+  barColors: {
+    bg: '#10062a', bgFocused: '#1a0b3d', line: '#4a2b86', lineFocused: '#ff5ccb', text: '#b79bff', textFocused: '#f2e9ff',
+    box: '#4a2b86', boxFocused: '#7a52d6', accent: '#ff5ccb', accentText: '#fff0fb', title: '#ff9ee6', titleFocused: '#ffd0f4',
+  },
   displayMenu: true,
   onPanelActivate: (id) => facePanel(id),
   onPanelControl: (id, control) => onControl(id, control),
 })
 const look = { curvature }
+const FRAME = '#7a3fd0'          // the violet frame round each panel
 const BOARD_Y = 0.35          // world units; panels are 360 px per unit
 // one flat wall, z = 0, no rotation:   [ rules ] [ board ] [ plays ]      rack hangs centred under the board
 const COL = RACK_W / 360 + 0.14                       // column pitch: a panel's width + a gap
 const boardTop = BOARD_Y + BOARD_H / 720
-stage.addPanel({ id: 'board', title: 'Tilewise', content: board, position: [0, BOARD_Y, 0], look, border: true, controls: ['maximize'] })
-stage.addPanel({ id: 'help', title: 'How to win', content: help, position: [-COL, boardTop - HELP_H / 720, 0], look, border: true, controls: ['maximize'] })
-stage.addPanel({ id: 'rack', title: 'Rack', content: rack, position: [0, BOARD_Y - BOARD_H / 720 - 0.1 - rack.height / 720, 0], look, border: true, controls: ['maximize'] })
-stage.addPanel({ id: 'log', title: 'Plays', content: log, position: [COL, boardTop - 300 / 720, 0], look, border: true, controls: ['maximize'] })
-stage.addPanel({ id: 'news', title: 'In the news', content: news, position: [COL, boardTop - 300 / 360 - 0.1 - NEWS_H / 720, 0], look, border: true, controls: ['maximize'] })
+stage.addPanel({ id: 'board', title: 'Tilewise', content: board, position: [0, BOARD_Y, 0], look, border: FRAME, controls: ['maximize'] })
+stage.addPanel({ id: 'help', title: 'How to win', content: help, position: [-COL, boardTop - HELP_H / 720, 0], look, border: FRAME, controls: ['maximize'] })
+stage.addPanel({ id: 'rack', title: 'Rack', content: rack, position: [0, BOARD_Y - BOARD_H / 720 - 0.1 - rack.height / 720, 0], look, border: FRAME, controls: ['maximize'] })
+stage.addPanel({ id: 'log', title: 'Plays', content: log, position: [COL, boardTop - 300 / 720, 0], look, border: FRAME, controls: ['maximize'] })
+stage.addPanel({ id: 'news', title: 'In the news', content: news, position: [COL, boardTop - 300 / 360 - 0.1 - NEWS_H / 720, 0], look, border: FRAME, controls: ['maximize'] })
 
 // the moving world behind the wall; it keeps the stage repainting, so it pauses with the tab and eases off for reduced-motion
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
 const backdrop = createBackdrop(stage.scene, { reduceMotion })
-const goParam = q.get('go')
-const goStatusEl = document.getElementById('gostatus')
-const goFloor = goParam === '0' ? null : createGoFloor(stage.scene, {
-  floorY: FLOOR_Y, mode: goParam === 'sample' ? 'sample' : 'live', maxAnisotropy: stage.renderer.capabilities.getMaxAnisotropy(), reduceMotion,
-  onStatus: (st, text) => { if (goStatusEl) { goStatusEl.dataset.kind = st; goStatusEl.textContent = text; goStatusEl.hidden = false } },
-})
 let lastT = performance.now()
-const tick = (t: number) => { const dz = backdrop.update(Math.min(0.05, (t - lastT) / 1000)); goFloor?.update(dz); lastT = t; stage.invalidate(); requestAnimationFrame(tick) }
+const tick = (t: number) => { backdrop.update(Math.min(0.05, (t - lastT) / 1000)); lastT = t; stage.invalidate(); requestAnimationFrame(tick) }
 requestAnimationFrame(tick)
 
 // Double-click a title bar to zoom in on that panel; double-click it again (or press Esc) to go back to exactly where the camera was.
@@ -102,11 +104,8 @@ function onControl(id: string, control: string) {
   if (control === 'maximize') facePanel(id)
 }
 function goBack() { if (!faced) return; const b = faced.back; faced = null; void stage.flyTo(b, 700) }
-// The wall stays on its vertical plane; the camera sits a little ABOVE it, looking slightly down, so the Go boards lying on the floor show as boards, not slivers.
-const LIFT = Number(q.get('lift') ?? 0.8)
-const lifted = (p: ReturnType<typeof stage.framePose>) => p && { position: [p.position[0], p.position[1] + LIFT, p.position[2]] as [number, number, number], target: p.target }
-const framePlay = () => { faced = null; const p = lifted(stage.framePose(['board', 'rack'], { margin: 0.14 })); if (p) void stage.flyTo(p, 700) }
-const frameAll = () => { faced = null; const p = lifted(stage.framePose(undefined, { margin: 0.1 })); if (p) void stage.flyTo(p, 900) }
+const framePlay = () => { faced = null; const p = stage.framePose(['board', 'rack'], { margin: 0.14 }); if (p) void stage.flyTo(p, 700) }
+const frameAll = () => { faced = null; const p = stage.framePose(undefined, { margin: 0.1 }); if (p) void stage.flyTo(p, 900) }
 const skip = q.get('skip') === '1'
 function startPlaying() { framePlay() }      // the rules stay on the wall, just out of frame; Esc pulls back to see them again
 if (skip) startPlaying()
@@ -146,8 +145,6 @@ function onAction(a: RackAction) {
   redraw()
 }
 
-document.getElementById('view-play')!.addEventListener('click', framePlay)
-document.getElementById('view-wall')!.addEventListener('click', frameAll)
 
 window.addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return
@@ -175,5 +172,5 @@ if (useNews) void loadNews()
 
 // exposed for the spec
 ;(window as unknown as Record<string, unknown>).__tilewise = {
-  stage, backdrop, goFloor, go: { GoGame, fromGameData }, rules: { scoreWord, VALID, newGame }, onControl, facePanel, goBack, get faced() { return faced }, get game() { return game }, onAction, doPlay, newPuzzle, curWord: () => curWord(game), get story() { return story }, get stories() { return stories }, get pool() { return pool }, get newsStatus() { return newsStatus },
+  stage, backdrop, rules: { scoreWord, VALID, newGame }, onControl, facePanel, goBack, get faced() { return faced }, get game() { return game }, onAction, doPlay, newPuzzle, curWord: () => curWord(game), get story() { return story }, get stories() { return stories }, get pool() { return pool }, get newsStatus() { return newsStatus },
 }
