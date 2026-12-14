@@ -123,8 +123,11 @@ function doPlay() {
     entries = [...entries, { ts: plays, level: game.won ? 'success' : game.over ? 'error' : 'info', text: `${gu.word.toUpperCase()}  +${gu.pts}   ${gu.res.map((r) => (r === 'hit' ? '■' : r === 'near' ? '◧' : '□')).join('')}` }]
     log.update({ entries })
     backdrop.pulse()
-    // a win: fly forward through the stars while the result is on screen, then settle and roll into the next puzzle (unless NEW was pressed first)
-    if (game.won) { const won = game; backdrop.warp(true); setTimeout(() => { backdrop.warp(false); if (game === won) newPuzzle() }, WIN_MS) }
+    // a win: fly forward through the stars while the result is on screen, then settle. Desktop rolls into the next puzzle by itself; a phone flies to the Plays + In the news panels (which headline was it?) and offers Play again
+    if (game.won) {
+      const won = game; backdrop.warp(true)
+      setTimeout(() => { backdrop.warp(false); if (game !== won) return; if (onPhone()) showResults(); else newPuzzle() }, WIN_MS)
+    }
     if (game.over && story >= 0) {
       entries = [...entries, { ts: plays, level: 'info', text: `${game.secret.toUpperCase()} — ${stories[story]}` }]
       log.update({ entries })
@@ -133,7 +136,17 @@ function doPlay() {
   }
   redraw()
 }
+const playAgain = document.getElementById('play-again') as HTMLButtonElement
+const onPhone = () => matchMedia('(max-width: 720px)').matches
+/** phone, after a win: look at the Plays log and the headline the word came from, with a Play again button */
+function showResults() {
+  faced = null; const p = stage.framePose(['log', 'news'], { margin: 0.12 }); if (p) void stage.flyTo(p, 900)
+  playAgain.hidden = false
+}
+playAgain.addEventListener('click', () => newPuzzle())
+
 function newPuzzle() {
+  playAgain.hidden = true
   seedSource = `${Date.now()}-${Math.random()}`
   game = puzzleFrom(pool.length ? pool[poolAt++ % pool.length] : undefined); round++; plays = 0
   entries = [...entries, { ts: '··', level: 'debug', text: `—— round ${round} ——` }]; log.update({ entries })     // the log keeps earlier rounds (and the headline reveal)

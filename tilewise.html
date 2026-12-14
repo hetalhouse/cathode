@@ -23,7 +23,11 @@
     #menu-list button kbd { font: 500 11px ui-monospace, Menlo, monospace; color: #9d8fc8; }
     #menu-list hr { border: 0; border-top: 1px solid #3a2370; margin: 4px 6px; }
     @media (hover: none) { #menu-list button kbd { display: none; } }          /* no Esc key on a phone */
-    #menu button:focus-visible { outline: 2px solid #ff5ccb; outline-offset: 2px; }
+    /* phones, after a win: the next-puzzle button (the game does not start the next one by itself there) */
+    #play-again { position: fixed; left: 50%; transform: translateX(-50%); bottom: max(16px, env(safe-area-inset-bottom)); z-index: 5; min-height: 52px; padding: 0 30px; color: #2b1b3a; background: #f1dcb0; border: 0; border-radius: 14px; box-shadow: 0 0 0 2px #ff5ccb, 0 10px 30px rgba(0,0,0,.55); font: 800 17px system-ui, sans-serif; cursor: pointer; }
+    #play-again[hidden] { display: none; }
+    #play-again:hover { background: #f8e8c4; }
+    #menu button:focus-visible, #play-again:focus-visible { outline: 2px solid #ff5ccb; outline-offset: 2px; }
   </style>
 </head>
 <body>
@@ -39,6 +43,7 @@
       <button type="button" role="menuitem" data-act="restart">Restart game</button>
     </div>
   </nav>
+  <button id="play-again" type="button" hidden>Play again</button>
   <div id="hud">Tilewise · type or tap tiles · Enter plays · Backspace undoes · scroll zooms toward the cursor · double-click a title bar to zoom to it, double-click again (or Esc) to go back</div>
   <script type="module" src="/demo/tilewise.ts"></script>
 </body>

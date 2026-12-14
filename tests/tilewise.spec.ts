@@ -439,4 +439,33 @@ test.describe('Tilewise: look', () => {
       await expect(page.locator('#menu-list')).toBeHidden();
     });
   });
+
+  test.describe('Tilewise: end of a round on a phone', () => {
+    test('a win warps, then shows Plays + In the news with a Play again button (no automatic new puzzle)', async ({ browser }) => {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+      const page = await ctx.newPage(); await open(page, '&seed=spike&curv=-18&skip=1&winms=1500');
+      const inView = (id: string) => page.evaluate((i) => { const p = (window as any).__tilewise.stage.clientPointForContent(i, 170, 120); return !!p && p.x > 0 && p.x < innerWidth && p.y > 0 && p.y < innerHeight; }, id);
+      expect(await page.locator('#play-again').isHidden(), 'no button while playing').toBe(true);
+      expect(await inView('log')).toBe(false);
+      const g = await tw(page).game(); const used = new Set<number>();
+      for (const ch of g.secret) { const i = g.rack.findIndex((t, k) => t.ch === ch && !used.has(k)); used.add(i); const pt = await client(page, 'rack', 16 + (i % 5) * 64 + 28, 16 + Math.floor(i / 5) * 64 + 28); await page.touchscreen.tap(pt.x, pt.y); await page.waitForTimeout(80); }
+      const pb = await client(page, 'rack', 16 + 0 * 63.6 + 28.8, 150 + 18); await page.touchscreen.tap(pb.x, pb.y);
+      await page.waitForTimeout(500);
+      expect((await tw(page).game()).won).toBe(true);
+      expect(await page.evaluate(() => (window as any).__tilewise.warping), 'stars warp while the result shows').toBe(true);
+      await page.waitForTimeout(3000);
+      expect(await page.evaluate(() => (window as any).__tilewise.round), 'no automatic new puzzle on a phone').toBe(1);
+      await expect(page.locator('#play-again')).toBeVisible();
+      expect(await inView('log'), 'the Plays panel is in view').toBe(true); expect(await inView('news'), 'the In the news panel is in view').toBe(true);
+      const bb = (await page.locator('#play-again').boundingBox())!;
+      expect(bb.y + bb.height).toBeLessThanOrEqual(844); expect(bb.x).toBeGreaterThanOrEqual(0); expect(bb.x + bb.width).toBeLessThanOrEqual(390);
+      await page.screenshot({ path: 'test-results/tilewise-phone-win.png' });
+      await page.locator('#play-again').tap(); await page.waitForTimeout(1200);
+      expect(await page.evaluate(() => (window as any).__tilewise.round), 'Play again starts round 2').toBe(2);
+      await expect(page.locator('#play-again')).toBeHidden();
+      expect((await tw(page).game()).plays).toBe(0);
+      expect(await inView('board'), 'back at Play View').toBe(true);
+      await ctx.close();
+    });
+  });
 });
