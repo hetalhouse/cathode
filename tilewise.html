@@ -14,13 +14,17 @@
     #hud { position: fixed; left: 12px; top: 10px; max-width: calc(100vw - 150px); color: #ff9ee6; font: 12px ui-monospace, Menlo, monospace; opacity: .8; pointer-events: none; }
     /* the menu: a button in the top-right corner that drops a short list down (docked, not a pop-up) */
     #menu { position: fixed; top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); z-index: 5; font: 600 13px system-ui, sans-serif; }
-    #menu-btn { min-height: 40px; padding: 0 14px; color: #f2e9ff; background: rgba(18,8,38,.9); border: 1px solid #7a3fd0; border-radius: 10px; font: inherit; cursor: pointer; display: flex; align-items: center; gap: 8px; }
+    #menu-btn { width: 44px; height: 40px; padding: 0; color: #f2e9ff; background: rgba(18,8,38,.9); border: 1px solid #7a3fd0; border-radius: 10px; font: inherit; cursor: pointer; display: grid; place-items: center; }
     #menu-btn:hover, #menu-btn[aria-expanded="true"] { background: #2e1a63; border-color: #ff5ccb; }
     #menu-list { position: absolute; right: 0; top: calc(100% + 6px); min-width: 210px; padding: 6px; background: #12062a; border: 1px solid #7a3fd0; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.5); display: flex; flex-direction: column; }
     #menu-list[hidden] { display: none; }
     #menu-list button { min-height: 44px; padding: 0 12px; text-align: left; color: #f2e9ff; background: transparent; border: 0; border-radius: 8px; font: inherit; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 16px; }
     #menu-list button:hover { background: #2e1a63; }
     #menu-list button kbd { font: 500 11px ui-monospace, Menlo, monospace; color: #9d8fc8; }
+    #menu-score { display: grid; grid-template-columns: auto 1fr; align-items: baseline; column-gap: 12px; padding: 8px 12px 10px; }
+    #menu-score .lbl { font: 700 11px system-ui, sans-serif; letter-spacing: .12em; text-transform: uppercase; color: #9d8fc8; }
+    #menu-score b { font: 800 28px system-ui, sans-serif; color: #ffd0f4; text-align: right; font-variant-numeric: tabular-nums; }
+    #menu-score #score-meta { grid-column: 1 / -1; font: 500 12px system-ui, sans-serif; color: #b79bff; margin-top: 2px; }
     #menu-list hr { border: 0; border-top: 1px solid #3a2370; margin: 4px 6px; }
     @media (hover: none) { #menu-list button kbd { display: none; } }          /* no Esc key on a phone */
     /* phones, after a win: the next-puzzle button (the game does not start the next one by itself there) */
@@ -33,8 +37,9 @@
 <body>
   <div id="stage"></div>
   <nav id="menu" aria-label="Game menu">
-    <button id="menu-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="menu-list">Menu <span aria-hidden="true">▾</span></button>
-    <div id="menu-list" role="menu" hidden>
+    <button id="menu-btn" type="button" aria-label="Menu" aria-haspopup="menu" aria-expanded="false" aria-controls="menu-list"><svg width="22" height="22" viewBox="0 0 22 22" fill="currentColor" aria-hidden="true"><circle cx="4" cy="11" r="2.1"/><circle cx="11" cy="11" r="2.1"/><circle cx="18" cy="11" r="2.1"/></svg></button>
+    <div id="menu-list" role="menu" aria-label="Game menu" hidden>
+      <div id="menu-score" role="presentation"><span class="lbl">Score</span><b id="score-now">0</b><span id="score-meta">Total 0 · Round 1 · Play 1 of 6</span></div>
       <button type="button" role="menuitem" data-act="play">Play view</button>
       <button type="button" role="menuitem" data-act="wall">Whole wall <kbd>Esc</kbd></button>
       <button type="button" role="menuitem" data-act="rules">Rules</button>

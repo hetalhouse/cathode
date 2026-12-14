@@ -63,3 +63,17 @@ export function candidates(stories: string[], valid: Set<string>): Candidate[] {
 export function maskHeadline(text: string, word: string): string {
   return text.replace(new RegExp(`\\b${word}\\b`, 'gi'), '_____')
 }
+
+/**
+ * The free hint for a puzzle that came from a headline: the stretch of the headline around the word, with the word blanked
+ * ("…to win the World _____ Championship."). It is the SAME sentence the In the news panel shows, so the hint always agrees with the story —
+ * a dictionary clue could point at the wrong sense ("plant" in "explosives plant" is not a thing that grows).
+ */
+export function headlineHint(text: string, word: string, span = 15): string {
+  const m = new RegExp(`\\b${word}\\b`, 'i').exec(text); if (!m) return ''
+  const end = m.index + word.length
+  let a = Math.max(0, m.index - span), b = Math.min(text.length, end + span)
+  if (a > 0) { const sp = text.indexOf(' ', a); if (sp >= 0 && sp < m.index) a = sp + 1 }      // start on a whole word
+  if (b < text.length) { const sp = text.lastIndexOf(' ', b); if (sp > end) b = sp }          // end on a whole word
+  return `${a > 0 ? '…' : ''}${maskHeadline(text.slice(a, b), word)}${b < text.length ? '…' : ''}`
+}
