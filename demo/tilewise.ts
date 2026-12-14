@@ -67,12 +67,11 @@ const BOARD_Y = 0.35          // world units; panels are 360 px per unit
 // one flat wall, z = 0, no rotation:   [ rules ] [ board ] [ plays ]      rack hangs centred under the board
 const COL = RACK_W / 360 + 0.14                       // column pitch: a panel's width + a gap
 const boardTop = BOARD_Y + BOARD_H / 720
-stage.addPanel({ id: 'board', title: 'Tilewise', content: board, position: [0, BOARD_Y, 0], look, border: true, controls: ['minimize', 'maximize'] })
-stage.addPanel({ id: 'help', title: 'How to win', content: help, position: [-COL, boardTop - HELP_H / 720, 0], look, border: true, controls: ['minimize', 'maximize'] })
-stage.addPanel({ id: 'rack', title: 'Rack', content: rack, position: [0, BOARD_Y - BOARD_H / 720 - 0.1 - rack.height / 720, 0], look, border: true, controls: ['minimize', 'maximize'] })
-stage.addPanel({ id: 'log', title: 'Plays', content: log, position: [COL, boardTop - 300 / 720, 0], look, border: true, controls: ['minimize', 'maximize'] })
-
-stage.addPanel({ id: 'news', title: 'In the news', content: news, position: [COL, boardTop - 300 / 360 - 0.1 - NEWS_H / 720, 0], look, border: true, controls: ['minimize', 'maximize'] })
+stage.addPanel({ id: 'board', title: 'Tilewise', content: board, position: [0, BOARD_Y, 0], look, border: true, controls: ['maximize'] })
+stage.addPanel({ id: 'help', title: 'How to win', content: help, position: [-COL, boardTop - HELP_H / 720, 0], look, border: true, controls: ['maximize'] })
+stage.addPanel({ id: 'rack', title: 'Rack', content: rack, position: [0, BOARD_Y - BOARD_H / 720 - 0.1 - rack.height / 720, 0], look, border: true, controls: ['maximize'] })
+stage.addPanel({ id: 'log', title: 'Plays', content: log, position: [COL, boardTop - 300 / 720, 0], look, border: true, controls: ['maximize'] })
+stage.addPanel({ id: 'news', title: 'In the news', content: news, position: [COL, boardTop - 300 / 360 - 0.1 - NEWS_H / 720, 0], look, border: true, controls: ['maximize'] })
 
 // the moving world behind the wall; it keeps the stage repainting, so it pauses with the tab and eases off for reduced-motion
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -89,16 +88,9 @@ function facePanel(id: string) {
   faced = { id, back: faced?.back ?? stage.getCameraPose() }      // facing another panel keeps the ORIGINAL view to return to
   void stage.flyTo(pose, 700)
 }
-/** the title-bar buttons. – folds a panel to its bar (and again to bring it back; folding the panel you are zoomed into also returns you to your previous view). □ = zoom to it / back, like a double-click. */
+/** the title-bar button: □ zooms to the panel, and again goes back — the same as a double-click on its title bar. */
 function onControl(id: string, control: string) {
-  const p = stage.panels.get(id); if (!p) return
-  if (control === 'minimize') {
-    if (!p.minimized && faced?.id === id) goBack()
-    stage.setPanelMinimized(id, !p.minimized)
-  } else if (control === 'maximize') {
-    if (p.minimized) stage.setPanelMinimized(id, false)
-    facePanel(id)
-  }
+  if (control === 'maximize') facePanel(id)
 }
 function goBack() { if (!faced) return; const b = faced.back; faced = null; void stage.flyTo(b, 700) }
 const framePlay = () => { faced = null; const p = stage.framePose(['board', 'rack'], { margin: 0.14 }); if (p) void stage.flyTo(p, 700) }

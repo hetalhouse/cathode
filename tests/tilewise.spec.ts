@@ -164,21 +164,15 @@ test.describe('Tilewise (cathode spike)', () => {
     await ctx.close();
   });
 
-  test('title-bar buttons: – folds a panel (and back), □ zooms to it and back', async ({ page }) => {
+  test('title bars have only the □ button; it zooms to a panel and back', async ({ page }) => {
     await open(page);
-    const tl = (fn: string, ...a: any[]) => page.evaluate(([f, args]) => (window as any).__tilewise[f as string](...(args as any[])), [fn, a] as [string, any[]]);
-    const mini = (id: string) => page.evaluate((i) => (window as any).__tilewise.stage.panels.get(i).minimized, id);
     const z = () => page.evaluate(() => +(window as any).__tilewise.stage.camera.position.z.toFixed(2));
-    for (const id of ['board', 'rack', 'log', 'help']) expect(await page.evaluate((i) => (window as any).__tilewise.stage.panels.get(i).controls, id), `${id} has – and □`).toEqual(expect.arrayContaining(['minimize', 'maximize']));
-    await tl('onControl', 'log', 'minimize'); expect(await mini('log')).toBe(true);
-    await tl('onControl', 'log', 'minimize'); expect(await mini('log')).toBe(false);
+    for (const id of ['board', 'rack', 'log', 'help']) expect(await page.evaluate((i) => (window as any).__tilewise.stage.panels.get(i).controls, id), `${id}: only □`).toEqual(['maximize']);
     const start = await z();
-    await tl('onControl', 'board', 'maximize'); await page.waitForTimeout(1100);
+    await page.evaluate(() => (window as any).__tilewise.onControl('board', 'maximize')); await page.waitForTimeout(1100);
     expect(await z(), 'zoomed in').toBeLessThan(start - 0.2);
-    await tl('onControl', 'board', 'minimize'); await page.waitForTimeout(1100);   // folding the panel you are zoomed into restores the view
-    expect(await mini('board')).toBe(true);
+    await page.evaluate(() => (window as any).__tilewise.onControl('board', 'maximize')); await page.waitForTimeout(1100);
     expect(await z(), 'back to the previous view').toBeCloseTo(start, 1);
-    await tl('onControl', 'board', 'minimize'); expect(await mini('board')).toBe(false);
   });
 });
 
@@ -269,7 +263,7 @@ test.describe('Tilewise: look', () => {
     const frames = () => page.evaluate(() => [...(window as any).__tilewise.stage.panels.values()].map((p: any) => ({ has: !!p.frame, h: p.frame ? p.frame.children[2].scale.y : 0 })));
     const before = await frames();
     expect(before.every((f: any) => f.has)).toBe(true);
-    await page.evaluate(() => (window as any).__tilewise.onControl('board', 'minimize'));
+    await page.evaluate(() => (window as any).__tilewise.stage.setPanelMinimized('board', true));   // the – button is gone, the stage API is not
     const after = await frames();
     const board = (await page.evaluate(() => [...(window as any).__tilewise.stage.panels.keys()])).indexOf('board');
     expect(after[board].h, 'a folded panel is framed around just its bar').toBeLessThan(before[board].h / 4);
