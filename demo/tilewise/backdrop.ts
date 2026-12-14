@@ -8,6 +8,8 @@ import * as THREE from 'three'
 const N = 1600
 const X = 24, Y = 14, Z_NEAR = 3, Z_FAR = -60
 const FLOOR_Y = -1.7, CEIL_Y = 2.6
+/** deep indigo-black the whole scene fades into (the stage clears to the same colour) */
+export const BG = 0x07040f
 
 export interface Backdrop {
   /** advance by dt seconds (call every frame) */
@@ -22,11 +24,11 @@ export interface Backdrop {
 export function createBackdrop(scene: THREE.Scene, opts: { reduceMotion?: boolean } = {}): Backdrop {
   const calm = !!opts.reduceMotion
   const group = new THREE.Group(); group.name = 'tilewise-backdrop'; scene.add(group)
-  scene.fog = new THREE.Fog(0x05080a, 8, 55)
+  scene.fog = new THREE.Fog(BG, 8, 55)
 
   // stars: dots always; streak segments fade in with warp
   const pos = new Float32Array(N * 3), col = new Float32Array(N * 3), seg = new Float32Array(N * 6)
-  const palette = [new THREE.Color('#ffffff'), new THREE.Color('#9fffc4'), new THREE.Color('#ffe2a0'), new THREE.Color('#8fd0ff')]
+  const palette = [new THREE.Color('#ffffff'), new THREE.Color('#ff9ee6'), new THREE.Color('#ffd7a0'), new THREE.Color('#9fe8ff')]
   const place = (i: number, anywhereZ: boolean) => {
     pos[i * 3] = (Math.random() * 2 - 1) * X; pos[i * 3 + 1] = (Math.random() * 2 - 1) * Y
     pos[i * 3 + 2] = anywhereZ ? Z_FAR + Math.random() * (Z_NEAR - Z_FAR) : Z_FAR
@@ -38,20 +40,28 @@ export function createBackdrop(scene: THREE.Scene, opts: { reduceMotion?: boolea
   }
   const dotGeo = new THREE.BufferGeometry()
   dotGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); dotGeo.setAttribute('color', new THREE.BufferAttribute(col, 3))
-  const dots = new THREE.Points(dotGeo, new THREE.PointsMaterial({ size: 0.07, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true, fog: false }))
+  // a soft round sprite, so stars are glowing discs, not square pixels
+  const sprite = (() => {
+    const c = document.createElement('canvas'); c.width = c.height = 64
+    const x = c.getContext('2d')!, g = x.createRadialGradient(32, 32, 0, 32, 32, 32)
+    g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.3, 'rgba(255,255,255,0.9)'); g.addColorStop(0.6, 'rgba(255,255,255,0.25)'); g.addColorStop(1, 'rgba(255,255,255,0)')
+    x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c)
+  })()
+  const dots = new THREE.Points(dotGeo, new THREE.PointsMaterial({ size: 0.16, map: sprite, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true, fog: false }))
   dots.frustumCulled = false; group.add(dots)
 
   const segGeo = new THREE.BufferGeometry(); segGeo.setAttribute('position', new THREE.BufferAttribute(seg, 3))
-  const streaks = new THREE.LineSegments(segGeo, new THREE.LineBasicMaterial({ color: 0xb8ffd8, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }))
+  const streaks = new THREE.LineSegments(segGeo, new THREE.LineBasicMaterial({ color: 0xffc4f0, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }))
   streaks.frustumCulled = false; streaks.visible = false; group.add(streaks)
 
   // grid planes: cell = 1 world unit, so scrolling by (z mod 1) loops without a seam
-  const mkGrid = (y: number, opacity: number) => {
-    const g = new THREE.GridHelper(120, 120, 0x39d98a, 0x1f6b4a)
+  const mkGrid = (y: number, opacity: number, centre: number, lines: number) => {
+    const g = new THREE.GridHelper(120, 120, centre, lines)
     const m = g.material as THREE.LineBasicMaterial; m.transparent = true; m.opacity = opacity; m.depthWrite = false
     g.position.set(0, y, -40); group.add(g); return g
   }
-  const floor = mkGrid(FLOOR_Y, 0.42), ceil = mkGrid(CEIL_Y, 0.16)
+  // retro: a hot-pink floor and a violet ceiling
+  const floor = mkGrid(FLOOR_Y, 0.7, 0xff5ccb, 0xd62e9f), ceil = mkGrid(CEIL_Y, 0.3, 0x9a7bff, 0x5b3fd0)
 
   let scroll = 0, kick = 0, warpLevel = 0, warpTarget = 0
   const BASE = calm ? 0.12 : 1.1
@@ -81,6 +91,6 @@ export function createBackdrop(scene: THREE.Scene, opts: { reduceMotion?: boolea
     },
     pulse(strength = 1) { if (!calm) kick = Math.min(3, kick + strength) },
     warp(on) { warpTarget = on && !calm ? 1 : 0 },
-    dispose() { scene.remove(group); dotGeo.dispose(); segGeo.dispose(); scene.fog = null },
+    dispose() { scene.remove(group); dotGeo.dispose(); segGeo.dispose(); sprite.dispose(); scene.fog = null },
   }
 }

@@ -53,6 +53,7 @@
     "test:debug": "PWDEBUG=1 playwright test",
     "capture:hero": "bash tools/capture-hero.sh",
     "build:demo:pages": "vite build --base=/cathode/",
+    "build:tilewise:pages": "vite build --config vite.tilewise.config.ts",
     "prepare": "npm run build",
     "capture:bend": "bash tools/capture-bend.sh",
     "capture:workspace": "bash tools/capture-workspace.sh"

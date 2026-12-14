@@ -3,18 +3,25 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Tilewise — cathode spike</title>
+  <title>Tilewise</title>
+  <meta name="robots" content="noindex, nofollow" />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&display=swap" />
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     html, body { height: 100%; background: #05080a; overflow: hidden; }
     #stage { position: fixed; inset: 0; }
+    #views { position: fixed; right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); display: flex; gap: 8px; }
+    #views button { font: 600 13px system-ui, sans-serif; color: #e9d3a3; background: rgba(16,38,31,.88); border: 1px solid #2f5a4d; border-radius: 8px; padding: 12px 14px; min-height: 44px; cursor: pointer; }
+    #views button:hover { background: #24503f; }
+    #views button:focus-visible { outline: 2px solid #7fb4d6; outline-offset: 2px; }
+    @media (max-width: 720px) { #hud { display: none; } }
     #hud { position: fixed; left: 12px; top: 10px; color: #6ee7a7; font: 12px ui-monospace, Menlo, monospace; opacity: .8; pointer-events: none; }
   </style>
 </head>
 <body>
   <div id="stage"></div>
-  <div id="hud">Tilewise · type or tap tiles · Enter plays · Backspace undoes · scroll zooms toward the cursor · Esc pulls back to the whole wall · double-click a title bar to face it</div>
+  <div id="hud">Tilewise · type or tap tiles · Enter plays · Backspace undoes · scroll zooms toward the cursor · double-click a title bar to zoom to it, double-click again (or Esc) to go back</div>
+  <div id="views"><button id="view-play" type="button">Play view</button><button id="view-wall" type="button">Whole wall</button></div>
   <script type="module" src="/demo/tilewise.ts"></script>
 </body>
 </html>

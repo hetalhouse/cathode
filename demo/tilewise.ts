@@ -14,7 +14,7 @@ import { addLetter, addTile, clear, curWord, hint, newGame, play, shuffleRack, u
 import type { Game } from './tilewise/game'
 import { boardContent } from './tilewise/board'
 import { BOARD_H } from './tilewise/board'
-import { createBackdrop } from './tilewise/backdrop'
+import { BG, createBackdrop } from './tilewise/backdrop'
 import { HELP_H, helpContent } from './tilewise/help'
 import { RACK_W, rackContent } from './tilewise/rack'
 import type { RackAction } from './tilewise/rack'
@@ -38,23 +38,25 @@ const stage = new CathodeStage3D({
   controls: (camera, el) => {
     const c = new OrbitControls(camera, el)
     c.enableRotate = false; c.enablePan = false          // the wall is fixed: no orbiting, no panning — just zoom in and pull back
-    c.zoomToCursor = true; c.minDistance = 1.3; c.maxDistance = 12; c.zoomSpeed = 0.8
+    c.zoomToCursor = true; c.minDistance = 0.9; c.maxDistance = 12; c.zoomSpeed = 0.8
     return c as unknown as StageControls
   },
   cameraPosition: [0, 0, 5.2],
+  background: BG,
   barStyle: 'cockpit',
   displayMenu: true,
-  onPanelActivate: (id) => { const pose = stage.facingPose(id); if (pose) void stage.flyTo(pose) },
+  onPanelActivate: (id) => facePanel(id),
+  onPanelControl: (id, control) => onControl(id, control),
 })
 const look = { curvature }
 const BOARD_Y = 0.35          // world units; panels are 360 px per unit
 // one flat wall, z = 0, no rotation:   [ rules ] [ board ] [ plays ]      rack hangs centred under the board
 const COL = RACK_W / 360 + 0.14                       // column pitch: a panel's width + a gap
 const boardTop = BOARD_Y + BOARD_H / 720
-stage.addPanel({ id: 'board', title: 'Tilewise', content: board, position: [0, BOARD_Y, 0], look, controls: ['minimize'] })
-stage.addPanel({ id: 'help', title: 'How to win', content: help, position: [-COL, boardTop - HELP_H / 720, 0], look, controls: ['minimize'] })
-stage.addPanel({ id: 'rack', title: 'Rack', content: rack, position: [0, BOARD_Y - BOARD_H / 720 - 0.1 - rack.height / 720, 0], look, controls: ['minimize'] })
-stage.addPanel({ id: 'log', title: 'Plays', content: log, position: [COL, boardTop - 300 / 720, 0], look, controls: ['minimize'] })
+stage.addPanel({ id: 'board', title: 'Tilewise', content: board, position: [0, BOARD_Y, 0], look, controls: ['minimize', 'maximize'] })
+stage.addPanel({ id: 'help', title: 'How to win', content: help, position: [-COL, boardTop - HELP_H / 720, 0], look, controls: ['minimize', 'maximize'] })
+stage.addPanel({ id: 'rack', title: 'Rack', content: rack, position: [0, BOARD_Y - BOARD_H / 720 - 0.1 - rack.height / 720, 0], look, controls: ['minimize', 'maximize'] })
+stage.addPanel({ id: 'log', title: 'Plays', content: log, position: [COL, boardTop - 300 / 720, 0], look, controls: ['minimize', 'maximize'] })
 
 // the moving world behind the wall; it keeps the stage repainting, so it pauses with the tab and eases off for reduced-motion
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -63,8 +65,28 @@ let lastT = performance.now()
 const tick = (t: number) => { backdrop.update(Math.min(0.05, (t - lastT) / 1000)); lastT = t; stage.invalidate(); requestAnimationFrame(tick) }
 requestAnimationFrame(tick)
 
-const framePlay = () => { const p = stage.framePose(['board', 'rack'], { margin: 0.14 }); if (p) void stage.flyTo(p, 700) }
-const frameAll = () => { const p = stage.framePose(undefined, { margin: 0.1 }); if (p) void stage.flyTo(p, 900) }
+// Double-click a title bar to zoom in on that panel; double-click it again (or press Esc) to go back to exactly where the camera was.
+let faced: { id: string; back: ReturnType<typeof stage.getCameraPose> } | null = null
+function facePanel(id: string) {
+  if (faced?.id === id) { goBack(); return }
+  const pose = stage.facingPose(id, { margin: 0.04 }); if (!pose) return
+  faced = { id, back: faced?.back ?? stage.getCameraPose() }      // facing another panel keeps the ORIGINAL view to return to
+  void stage.flyTo(pose, 700)
+}
+/** the title-bar buttons. – folds a panel to its bar (and again to bring it back; folding the panel you are zoomed into also returns you to your previous view). □ = zoom to it / back, like a double-click. */
+function onControl(id: string, control: string) {
+  const p = stage.panels.get(id); if (!p) return
+  if (control === 'minimize') {
+    if (!p.minimized && faced?.id === id) goBack()
+    stage.setPanelMinimized(id, !p.minimized)
+  } else if (control === 'maximize') {
+    if (p.minimized) stage.setPanelMinimized(id, false)
+    facePanel(id)
+  }
+}
+function goBack() { if (!faced) return; const b = faced.back; faced = null; void stage.flyTo(b, 700) }
+const framePlay = () => { faced = null; const p = stage.framePose(['board', 'rack'], { margin: 0.14 }); if (p) void stage.flyTo(p, 700) }
+const frameAll = () => { faced = null; const p = stage.framePose(undefined, { margin: 0.1 }); if (p) void stage.flyTo(p, 900) }
 const skip = q.get('skip') === '1'
 function startPlaying() { framePlay() }      // the rules stay on the wall, just out of frame; Esc pulls back to see them again
 if (skip) startPlaying()
@@ -100,9 +122,12 @@ function onAction(a: RackAction) {
   redraw()
 }
 
+document.getElementById('view-play')!.addEventListener('click', framePlay)
+document.getElementById('view-wall')!.addEventListener('click', frameAll)
+
 window.addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return
-  if (e.key === 'Escape') frameAll()
+  if (e.key === 'Escape') { if (faced) goBack(); else frameAll() }
   else if (e.key === 'Enter') { e.preventDefault(); doPlay() }
   else if (e.key === 'Backspace') { undo(game); redraw() }
   else if (/^[a-z]$/i.test(e.key) && !game.over) { addLetter(game, e.key.toLowerCase()); redraw() }
@@ -110,5 +135,5 @@ window.addEventListener('keydown', (e) => {
 
 // exposed for the spec
 ;(window as unknown as Record<string, unknown>).__tilewise = {
-  stage, backdrop, get game() { return game }, onAction, doPlay, newPuzzle, curWord: () => curWord(game),
+  stage, backdrop, onControl, facePanel, goBack, get faced() { return faced }, get game() { return game }, onAction, doPlay, newPuzzle, curWord: () => curWord(game),
 }

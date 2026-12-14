@@ -125,4 +125,59 @@ test.describe('Tilewise (cathode spike)', () => {
     await page.keyboard.press('Escape'); await page.waitForTimeout(1200);
     await page.screenshot({ path: 'test-results/tilewise-pullback.png' });
   });
+
+  test('zoom to a panel and get back to the original view; view buttons work', async ({ page }) => {
+    await open(page);
+    const cam = () => page.evaluate(() => { const c = (window as any).__tilewise.stage.camera.position; return { x: c.x, y: c.y, z: c.z }; });
+    const start = await cam();
+    await page.evaluate(() => (window as any).__tilewise.facePanel('board'));   // = double-clicking the board's title bar
+    await page.waitForTimeout(1100);
+    const zoomed = await cam();
+    expect(zoomed.z, 'flew in').toBeLessThan(start.z - 0.2);
+    await page.evaluate(() => (window as any).__tilewise.facePanel('board'));   // double-click again
+    await page.waitForTimeout(1100);
+    const back = await cam();
+    expect(back.z).toBeCloseTo(start.z, 1); expect(back.x).toBeCloseTo(start.x, 1); expect(back.y).toBeCloseTo(start.y, 1);
+    // Esc after facing a panel returns to the original view, not the whole wall
+    await page.evaluate(() => (window as any).__tilewise.facePanel('rack')); await page.waitForTimeout(1100);
+    await page.keyboard.press('Escape'); await page.waitForTimeout(1100);
+    expect((await cam()).z).toBeCloseTo(start.z, 1);
+    // the on-screen buttons (the way back on a phone)
+    await page.click('#view-wall'); await page.waitForTimeout(1200);
+    const rules = await client(page, 'help', 172, 300);   // the rules panel is far left of the play view
+    expect(rules && rules.x > 0 && rules.x < 1280, 'the whole wall shows the rules panel').toBe(true);
+    await page.click('#view-play'); await page.waitForTimeout(1200);
+    expect((await cam()).z).toBeCloseTo(start.z, 1);
+  });
+
+  test('phone: fits a 390px screen, a touch tap plays a tile, no sideways scroll', async ({ browser }) => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+    const page = await ctx.newPage();
+    await open(page);
+    const pt = await client(page, 'rack', 44, 44); expect(pt).not.toBeNull();
+    await page.touchscreen.tap(pt.x, pt.y); await page.waitForTimeout(200);
+    expect((await tw(page).game()).cur.length).toBe(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(await page.isVisible('#view-wall')).toBe(true);
+    expect(await page.isVisible('#hud'), 'the hint text is hidden on phones').toBe(false);
+    await page.screenshot({ path: 'test-results/tilewise-phone.png' });
+    await ctx.close();
+  });
+
+  test('title-bar buttons: – folds a panel (and back), □ zooms to it and back', async ({ page }) => {
+    await open(page);
+    const tl = (fn: string, ...a: any[]) => page.evaluate(([f, args]) => (window as any).__tilewise[f as string](...(args as any[])), [fn, a] as [string, any[]]);
+    const mini = (id: string) => page.evaluate((i) => (window as any).__tilewise.stage.panels.get(i).minimized, id);
+    const z = () => page.evaluate(() => +(window as any).__tilewise.stage.camera.position.z.toFixed(2));
+    for (const id of ['board', 'rack', 'log', 'help']) expect(await page.evaluate((i) => (window as any).__tilewise.stage.panels.get(i).controls, id), `${id} has – and □`).toEqual(expect.arrayContaining(['minimize', 'maximize']));
+    await tl('onControl', 'log', 'minimize'); expect(await mini('log')).toBe(true);
+    await tl('onControl', 'log', 'minimize'); expect(await mini('log')).toBe(false);
+    const start = await z();
+    await tl('onControl', 'board', 'maximize'); await page.waitForTimeout(1100);
+    expect(await z(), 'zoomed in').toBeLessThan(start - 0.2);
+    await tl('onControl', 'board', 'minimize'); await page.waitForTimeout(1100);   // folding the panel you are zoomed into restores the view
+    expect(await mini('board')).toBe(true);
+    expect(await z(), 'back to the previous view').toBeCloseTo(start, 1);
+    await tl('onControl', 'board', 'minimize'); expect(await mini('board')).toBe(false);
+  });
 });
