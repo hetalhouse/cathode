@@ -268,4 +268,46 @@ test.describe('Tilewise: look', () => {
     const board = (await page.evaluate(() => [...(window as any).__tilewise.stage.panels.keys()])).indexOf('board');
     expect(after[board].h, 'a folded panel is framed around just its bar').toBeLessThan(before[board].h / 4);
   });
+
+  test.describe('Tilewise: premium squares', () => {
+    test('premiums are scattered at random over the whole 6x5 board, repeatably per puzzle', async ({ page }) => {
+      await open(page, 'seed=spike&skip=1&go=0&news=0');
+      const r = await page.evaluate(() => {
+        const { newGame } = (window as any).__tilewise.rules;
+        const a = newGame('alpha').pm, a2 = newGame('alpha').pm, b = newGame('bravo').pm;
+        const flat = (m: any[][]) => m.flat().filter(Boolean).length;
+        const counts = Array.from({ length: 200 }, (_, i) => newGame('s' + i).pm);
+        return {
+          rows: a.length, cols: a.map((x: any[]) => x.length), same: JSON.stringify(a) === JSON.stringify(a2), differs: JSON.stringify(a) !== JSON.stringify(b),
+          rowsAllIdentical: a.every((x: any[]) => JSON.stringify(x) === JSON.stringify(a[0])),
+          maxDW: Math.max(...counts.flatMap((m: any[][]) => m.map((row) => row.filter((v) => v === 'DW').length))),
+          density: counts.reduce((n: number, m: any[][]) => n + flat(m), 0) / (200 * 30),
+          kinds: [...new Set(counts.flatMap((m: any[][]) => m.flat()))].sort(),
+          colsVary: Array.from({ length: 5 }, (_, c) => new Set(counts.map((m: any[][]) => m[0][c])).size),
+        };
+      });
+      expect(r.rows).toBe(6); expect(r.cols).toEqual([5, 5, 5, 5, 5, 5]);
+      expect(r.same, 'same puzzle, same layout').toBe(true); expect(r.differs, 'another puzzle, another layout').toBe(true);
+      expect(r.rowsAllIdentical, 'rows are not copies of one pattern').toBe(false);
+      expect(r.maxDW, 'never two DW in one row').toBeLessThanOrEqual(1);
+      expect(r.density).toBeGreaterThan(0.3); expect(r.density).toBeLessThan(0.5);
+      expect(r.kinds).toEqual(expect.arrayContaining(['DL', 'DW', 'TL']));
+      expect(r.colsVary.every((n: number) => n >= 3), 'any column can hold any premium').toBe(true);
+    });
+
+    test('a play scores on the premium squares of the row it is played on', async ({ page }) => {
+      await open(page, 'seed=spike&skip=1&go=0&news=0');
+      expect(await page.evaluate(() => (window as any).__tilewise.rules.scoreWord('crane', ['DL', null, 'TL', null, 'DW']))).toBe(24);   // (3x2 + 1 + 1x3 + 1 + 1) x 2
+      const words = await page.evaluate(() => {
+        const t = (window as any).__tilewise, g = t.game, out: string[] = [];
+        for (const w of t.rules.VALID) { if (w === g.secret) continue; const pool = g.rack.map((x: any) => x.ch); let ok = true; for (const c of w) { const i = pool.indexOf(c); if (i < 0) { ok = false; break } pool.splice(i, 1) } if (ok) out.push(w); if (out.length >= 3) break }
+        return out;
+      });
+      expect(words.length).toBe(3);
+      for (const w of words) { await page.keyboard.type(w); await page.keyboard.press('Enter'); await page.waitForTimeout(120); }
+      const res = await page.evaluate(() => { const t = (window as any).__tilewise, g = t.game; return g.guesses.map((gu: any, row: number) => ({ got: gu.pts, want: t.rules.scoreWord(gu.word, g.pm[row]) })); });
+      expect(res.length).toBeGreaterThanOrEqual(2);
+      for (const r of res) expect(r.got).toBe(r.want);
+    });
+  });
 });

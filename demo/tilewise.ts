@@ -12,7 +12,7 @@ import { CathodeStage3D } from '../src/CathodeStage3D'
 import type { StageControls } from '../src/CathodeStage3D'
 import { logContent } from '../src/panelContent'
 import type { LogEntry } from '../src/CanvasLog'
-import { VALID, addLetter, addTile, clear, curWord, hint, newGame, play, rngFrom, shuffleRack, shuffled, undo } from './tilewise/game'
+import { VALID, scoreWord, addLetter, addTile, clear, curWord, hint, newGame, play, rngFrom, shuffleRack, shuffled, undo } from './tilewise/game'
 import type { Game } from './tilewise/game'
 import { boardContent } from './tilewise/board'
 import { BOARD_H } from './tilewise/board'
@@ -175,5 +175,5 @@ if (useNews) void loadNews()
 
 // exposed for the spec
 ;(window as unknown as Record<string, unknown>).__tilewise = {
-  stage, backdrop, goFloor, go: { GoGame, fromGameData }, onControl, facePanel, goBack, get faced() { return faced }, get game() { return game }, onAction, doPlay, newPuzzle, curWord: () => curWord(game), get story() { return story }, get stories() { return stories }, get pool() { return pool }, get newsStatus() { return newsStatus },
+  stage, backdrop, goFloor, go: { GoGame, fromGameData }, rules: { scoreWord, VALID, newGame }, onControl, facePanel, goBack, get faced() { return faced }, get game() { return game }, onAction, doPlay, newPuzzle, curWord: () => curWord(game), get story() { return story }, get stories() { return stories }, get pool() { return pool }, get newsStatus() { return newsStatus },
 }

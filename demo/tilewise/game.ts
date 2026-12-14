@@ -19,7 +19,9 @@ export type Premium = 'DL' | 'TL' | 'DW' | null
 export interface Tile { id: number; ch: string }
 export interface Guess { word: string; res: Res[]; pts: number; at: number }
 export interface Game {
-  secret: string; rack: Tile[]; pm: Premium[]
+  secret: string; rack: Tile[]
+  /** premium squares, one row of five per play (6 rows): scattered at random across the whole board, so each row differs */
+  pm: Premium[][]
   guesses: Guess[]; cur: number[]
   score: number; over: boolean; won: boolean
   message: string; tone: '' | 'good' | 'bad'
@@ -40,6 +42,21 @@ export function shuffled<T>(arr: T[], r: () => number): T[] {
 }
 
 /** `forcedSecret`: use this 5-letter word (e.g. one taken from today's headlines) instead of drawing from the built-in list */
+/** Every square draws its own premium (about 4 in 10 get one); at most one DW per row, since two would quadruple a word. */
+export function premiumBoard(r: () => number): Premium[][] {
+  return Array.from({ length: MAX_PLAYS }, () => {
+    let dw = false
+    return Array.from({ length: 5 }, (): Premium => {
+      const x = r()
+      if (x < 0.60) return null
+      if (x < 0.82) return 'DL'
+      if (x < 0.93) return 'TL'
+      if (dw) return 'DL'
+      dw = true; return 'DW'
+    })
+  })
+}
+
 export function newGame(seed: string, decoys = 5, forcedSecret?: string): Game {
   const r = rngFrom(seed + '|' + decoys)
   const drawn = ANSWERS[Math.floor(r() * ANSWERS.length)]
@@ -47,7 +64,7 @@ export function newGame(seed: string, decoys = 5, forcedSecret?: string): Game {
   const extra: string[] = []
   while (extra.length < decoys) extra.push(BAG[Math.floor(r() * BAG.length)])
   const rack = shuffled([...secret, ...extra], r).map((ch, id) => ({ id, ch }))
-  const pm = shuffled<Premium>(['DL', 'TL', 'DW', null, null], r)
+  const pm = premiumBoard(r)
   return { secret, rack, pm, guesses: [], cur: [], score: 0, over: false, won: false, message: 'Spell any 5-letter word from the rack.', tone: '', hints: 0, clue: null, reveals: [] }
 }
 
@@ -100,7 +117,7 @@ export function play(g: Game, now: number): Guess | null {
   if (g.over || g.cur.length !== 5) return null
   const w = curWord(g)
   if (!VALID.has(w)) { g.message = `${w.toUpperCase()} is not in the word list.`; g.tone = 'bad'; return null }
-  const gu: Guess = { word: w, res: evaluate(w, g.secret), pts: scoreWord(w, g.pm), at: now }
+  const gu: Guess = { word: w, res: evaluate(w, g.secret), pts: scoreWord(w, g.pm[g.guesses.length]), at: now }
   g.guesses.push(gu); g.score += gu.pts; g.cur = []
   const left = MAX_PLAYS - g.guesses.length
   if (w === g.secret) {
