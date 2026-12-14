@@ -5,16 +5,16 @@ import { collectConsoleErrors } from './_helpers';
 /**
  * Tilewise spike — a Scrabble-tile/Wordle game on CathodeStage3D. Input is REAL pointer clicks raycast through the scene
  * (aimed with stage.clientPointForContent, which inverts the bend), so this proves the canvas rack is playable under curvature.
- * Rack geometry (demo/tilewise/rack.ts): pad 16, gap 8, 5 columns of 56px tiles for the default 10-tile rack; buttons start at y=150, h=36.
+ * Rack geometry (demo/tilewise/rack.ts): pad 16, gap 8, 5 columns of 56px tiles for the default 10-tile rack; five buttons start at y=150, h=36.
  */
-const SEED = '&seed=spike&curv=-18';
+const SEED = '&seed=spike&curv=-18&skip=1';
 async function open(page: Page, qs = SEED) {
   await page.goto('/tilewise.html?' + qs.replace(/^&/, ''));
   await page.waitForFunction(() => !!(window as any).__tilewise);
   await page.waitForTimeout(1600);   // the opening fly-in
 }
 const tw = (page: Page) => ({
-  game: () => page.evaluate(() => { const g = (window as any).__tilewise.game; return { secret: g.secret, rack: g.rack.map((t: any) => ({ id: t.id, ch: t.ch })), cur: g.cur.slice(), over: g.over, won: g.won, score: g.score, plays: g.guesses.length, message: g.message }; }),
+  game: () => page.evaluate(() => { const g = (window as any).__tilewise.game; return { secret: g.secret, rack: g.rack.map((t: any) => ({ id: t.id, ch: t.ch })), cur: g.cur.slice(), over: g.over, won: g.won, score: g.score, plays: g.guesses.length, message: g.message, hints: g.hints, clue: g.clue, reveals: g.reveals.slice() }; }),
   word: () => page.evaluate(() => (window as any).__tilewise.curWord()),
 });
 const client = (page: Page, id: string, x: number, y: number) =>
@@ -25,15 +25,15 @@ async function clickRect(page: Page, id: string, x: number, y: number) {
 }
 /** click the rack tile at rack-array index i */
 const tileAt = (page: Page, i: number) => clickRect(page, 'rack', 16 + (i % 5) * 64 + 28, 16 + Math.floor(i / 5) * 64 + 28);
-const BTN = { play: 0, undo: 1, clear: 2, shuffle: 3 } as const;
-const button = (page: Page, b: keyof typeof BTN) => clickRect(page, 'rack', 16 + BTN[b] * 80 + 36, 150 + 18);
+const BTN = { play: 0, undo: 1, clear: 2, shuffle: 3, hint: 4 } as const;
+const button = (page: Page, b: keyof typeof BTN) => clickRect(page, 'rack', 16 + BTN[b] * 63.6 + 28.8, 150 + 18);
 
 test.describe('Tilewise (cathode spike)', () => {
-  test('three panels render in one GL-clean scene', async ({ page }) => {
+  test('four panels render in one GL-clean scene', async ({ page }) => {
     const watch = collectConsoleErrors(page);
     await open(page);
     expect((await page.locator('canvas').first().screenshot()).length, 'stage looks blank').toBeGreaterThan(8000);
-    expect(await page.evaluate(() => (window as any).__tilewise.stage.panels.size)).toBe(3);
+    expect(await page.evaluate(() => (window as any).__tilewise.stage.panels.size)).toBe(4);
     await page.screenshot({ path: 'test-results/tilewise-opening.png' });
     expect(watch.entries, JSON.stringify(watch.entries)).toEqual([]);
   });
@@ -79,5 +79,34 @@ test.describe('Tilewise (cathode spike)', () => {
     expect(done.score).toBeGreaterThan(100);   // word points + 30 x 5 spare plays
     await page.waitForTimeout(2200);           // the win fly-out
     await page.screenshot({ path: 'test-results/tilewise-win.png' });
+  });
+
+  test('HINT gives a written clue first, then reveals letters, then runs out', async ({ page }) => {
+    await open(page);
+    const g0 = await tw(page).game();
+    expect(g0.clue).toBeNull();
+    await button(page, 'hint');
+    const g1 = await tw(page).game();
+    expect(g1.hints).toBe(1);
+    expect(g1.clue, 'a written clue').toBeTruthy();
+    expect(g1.clue!.toLowerCase(), 'the clue must not give the word away').not.toContain(g1.secret);
+    await button(page, 'hint'); await button(page, 'hint');
+    const g3 = await tw(page).game();
+    expect(g3.reveals.length).toBe(2);
+    expect(new Set(g3.reveals).size, 'two different positions').toBe(2);
+    await button(page, 'hint');
+    expect((await tw(page).game()).message).toMatch(/No more hints/);
+  });
+
+  test('the rules panel opens first and START flies to the game', async ({ page }) => {
+    await open(page, '&seed=spike&curv=-18');           // no skip: the camera opens on the rules
+    expect(await page.evaluate(() => (window as any).__tilewise.stage.panels.get('help').minimized)).toBe(false);
+    await page.screenshot({ path: 'test-results/tilewise-rules.png' });
+    await clickRect(page, 'help', 172, 630 - 18 - 20);   // START PLAYING
+    await page.waitForTimeout(1200);
+    expect(await page.evaluate(() => (window as any).__tilewise.stage.panels.get('help').minimized)).toBe(true);
+    await tileAt(page, 0);                               // and the game is playable from there
+    expect((await tw(page).game()).cur.length).toBe(1);
+    await page.screenshot({ path: 'test-results/tilewise-after-start.png' });
   });
 });

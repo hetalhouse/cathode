@@ -2,14 +2,14 @@
 import { CathodeSurface } from '../../src/CathodeSurface'
 import { surfaceContent } from '../../src/panelContent'
 import type { PanelContent } from '../../src/panelContent'
-import { PTS, letterStatus } from './game'
+import { MAX_HINTS, PTS, letterStatus } from './game'
 import type { Game } from './game'
 import { C, FONT, clearTo, drawTile, rrect } from './paint'
 import type { TileKind } from './paint'
 
 const P = 16, GAP = 8, BTN_H = 36
 export const RACK_W = 344
-export type RackAction = { type: 'tile'; id: number } | { type: 'btn'; name: 'play' | 'undo' | 'clear' | 'shuffle' }
+export type RackAction = { type: 'tile'; id: number } | { type: 'btn'; name: 'play' | 'undo' | 'clear' | 'shuffle' | 'hint' }
 interface Rect { x: number; y: number; w: number; h: number }
 
 function layout(g: Game) {
@@ -17,9 +17,9 @@ function layout(g: Game) {
   const s = Math.min(56, Math.floor((RACK_W - 2 * P - (cols - 1) * GAP) / cols))
   const tiles = g.rack.map((t, i): Rect & { id: number } => ({ id: t.id, x: P + (i % cols) * (s + GAP), y: P + Math.floor(i / cols) * (s + GAP), w: s, h: s }))
   const by = P + 2 * s + GAP + 14
-  const bw = (RACK_W - 2 * P - 3 * GAP) / 4
-  const names = ['play', 'undo', 'clear', 'shuffle'] as const
-  const btns = names.map((name, i): Rect & { name: typeof names[number] } => ({ name, x: P + i * (bw + GAP), y: by, w: bw, h: BTN_H }))
+  const BG = 6, bw = (RACK_W - 2 * P - 4 * BG) / 5
+  const names = ['play', 'undo', 'clear', 'shuffle', 'hint'] as const
+  const btns = names.map((name, i): Rect & { name: typeof names[number] } => ({ name, x: P + i * (bw + BG), y: by, w: bw, h: BTN_H }))
   return { tiles, btns, height: by + BTN_H + P }
 }
 export const rackHeight = (g: Game) => layout(g).height
@@ -46,14 +46,14 @@ export function rackContent(getGame: () => Game, onAction: (a: RackAction) => vo
         const used = g.cur.includes(r.id)
         drawTile(ctx, r.x, r.y - (hover === `t${r.id}` ? 3 : 0), r.w, r.h, ch, PTS[ch], kind, { alpha: used ? 0.22 : 1 })
       }
-      const label = { play: g.over ? 'NEW' : 'PLAY', undo: 'UNDO', clear: 'CLEAR', shuffle: 'SHUFFLE' }
+      const label = { play: g.over ? 'NEW' : 'PLAY', undo: 'UNDO', clear: 'CLEAR', shuffle: 'SHUFFLE', hint: 'HINT' }
       for (const b of L.btns) {
-        const enabled = b.name === 'play' ? g.over || g.cur.length === 5 : b.name === 'shuffle' ? !g.over : !g.over && g.cur.length > 0
+        const enabled = b.name === 'play' ? g.over || g.cur.length === 5 : b.name === 'shuffle' ? !g.over : b.name === 'hint' ? !g.over && g.hints < MAX_HINTS : !g.over && g.cur.length > 0
         const primary = b.name === 'play'
         ctx.globalAlpha = enabled ? 1 : 0.35
         ctx.fillStyle = primary ? C.wood : hover === b.name && enabled ? '#24503f' : '#1d4238'
         rrect(ctx, b.x, b.y, b.w, b.h, 8); ctx.fill()
-        ctx.fillStyle = primary ? C.ink : C.text; ctx.font = `700 12px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+        ctx.fillStyle = primary ? C.ink : C.text; ctx.font = `700 11px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
         ctx.fillText(label[b.name], b.x + b.w / 2, b.y + b.h / 2 + 1)
         ctx.globalAlpha = 1
       }

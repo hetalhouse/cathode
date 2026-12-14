@@ -4,6 +4,7 @@
  * Tiles are tracked by a fixed `id` (never by rack position) so shuffling can't change a placed tile.
  */
 import { VALID_STR, ANSWERS_STR } from './words'
+import { CLUES } from './clues'
 
 export const ANSWERS = ANSWERS_STR.split(' ')
 export const VALID = new Set(VALID_STR.split(' '))
@@ -22,6 +23,8 @@ export interface Game {
   guesses: Guess[]; cur: number[]
   score: number; over: boolean; won: boolean
   message: string; tone: '' | 'good' | 'bad'
+  /** hints taken: the written clue first, then revealed letters (secret positions) */
+  hints: number; clue: string | null; reveals: number[]
 }
 
 function rngFrom(str: string): () => number {
@@ -43,7 +46,7 @@ export function newGame(seed: string, decoys = 5): Game {
   while (extra.length < decoys) extra.push(BAG[Math.floor(r() * BAG.length)])
   const rack = shuffled([...secret, ...extra], r).map((ch, id) => ({ id, ch }))
   const pm = shuffled<Premium>(['DL', 'TL', 'DW', null, null], r)
-  return { secret, rack, pm, guesses: [], cur: [], score: 0, over: false, won: false, message: 'Pick tiles to spell a word.', tone: '' }
+  return { secret, rack, pm, guesses: [], cur: [], score: 0, over: false, won: false, message: 'Spell any 5-letter word from the rack.', tone: '', hints: 0, clue: null, reveals: [] }
 }
 
 export const tileById = (g: Game, id: number) => g.rack.find((t) => t.id === id)!
@@ -104,4 +107,23 @@ export function play(g: Game, now: number): Guess | null {
   } else if (left === 0) { g.over = true; g.tone = 'bad'; g.message = `Out of plays. It was ${g.secret.toUpperCase()}.` }
   else { g.message = `${w.toUpperCase()} scores ${gu.pts}. ${left} play${left > 1 ? 's' : ''} left.`; g.tone = '' }
   return gu
+}
+
+export const MAX_HINTS = 3
+export const CLUE_COST = 10, REVEAL_COST = 20
+export const hintCost = (g: Game) => (g.hints === 0 ? CLUE_COST : REVEAL_COST)
+
+/** Hint 1: a written clue (-10). Hints 2-3: reveal one letter of the secret in its spot (-20 each). Score never goes below 0. */
+export function hint(g: Game): boolean {
+  if (g.over) return false
+  if (g.hints >= MAX_HINTS) { g.message = 'No more hints for this puzzle.'; g.tone = 'bad'; return false }
+  const cost = hintCost(g)
+  if (g.hints === 0) { g.clue = CLUES[g.secret] ?? 'No clue for this one.'; g.message = `Clue shown (-${cost} points).` }
+  else {
+    const open = [0, 1, 2, 3, 4].filter((i) => !g.reveals.includes(i))
+    const i = open[Math.floor(Math.random() * open.length)]; g.reveals.push(i)
+    g.message = `Letter ${i + 1} is ${g.secret[i].toUpperCase()} (-${cost} points).`
+  }
+  g.hints++; g.score = Math.max(0, g.score - cost); g.tone = ''
+  return true
 }

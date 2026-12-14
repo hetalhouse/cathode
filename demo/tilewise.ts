@@ -1,6 +1,6 @@
 /**
  * Tilewise spike: Scrabble tiles + Wordle feedback, hung in a CathodeStage3D — a canvas board and rack (custom surfaces) and a cathode log.
- * Query: ?curv=<-45..45> bend (default -18, concave) · ?seed=<text> fixed puzzle (default: today's) · ?decoys=<n> extra rack tiles (default 5)
+ * Query: ?skip=1 skips the rules panel · ?curv=<-45..45> bend (default -18, concave) · ?seed=<text> fixed puzzle (default: today's) · ?decoys=<n> extra rack tiles (default 5)
  * Type letters / Backspace / Enter, or tap the rack. After a game, Enter (or NEW) starts a fresh puzzle.
  */
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
@@ -8,10 +8,11 @@ import { CathodeStage3D } from '../src/CathodeStage3D'
 import type { StageControls } from '../src/CathodeStage3D'
 import { logContent } from '../src/panelContent'
 import type { LogEntry } from '../src/CanvasLog'
-import { addLetter, addTile, clear, curWord, newGame, play, shuffleRack, undo } from './tilewise/game'
+import { addLetter, addTile, clear, curWord, hint, newGame, play, shuffleRack, undo } from './tilewise/game'
 import type { Game } from './tilewise/game'
 import { boardContent } from './tilewise/board'
 import { BOARD_H } from './tilewise/board'
+import { HELP_W, helpContent } from './tilewise/help'
 import { RACK_W, rackContent } from './tilewise/rack'
 import type { RackAction } from './tilewise/rack'
 
@@ -26,6 +27,7 @@ let plays = 0
 
 const board = boardContent(() => game)
 const rack = rackContent(() => game, onAction)
+const help = helpContent(() => startPlaying())
 const log = logContent({ width: RACK_W, height: 300, entries, theme: 'phosphor', formatTs: (ts) => `#${ts}` })
 
 const stage = new CathodeStage3D({
@@ -39,12 +41,16 @@ const stage = new CathodeStage3D({
 const look = { curvature }
 const BOARD_Y = 0.35          // world units; panels are 360 px per unit, so the rack hangs just under the board
 stage.addPanel({ id: 'board', title: 'Tilewise', content: board, position: [0, BOARD_Y, 0], look, controls: ['minimize'] })
+stage.addPanel({ id: 'help', title: 'How to win', content: help, position: [-(HELP_W / 360 / 2 + 0.5 + 0.12), BOARD_Y + 0.05, 0], look, controls: ['minimize'] })
 stage.addPanel({ id: 'rack', title: 'Rack', content: rack, position: [0, BOARD_Y - BOARD_H / 720 - 0.1 - rack.height / 720, 0], look, controls: ['minimize'] })
 stage.addPanel({ id: 'log', title: 'Plays', content: log, position: stage.freeSpot({ w: RACK_W, h: 300 }, { near: 'board', prefer: 'right' }).position, look, controls: ['minimize'] })
 
 const framePlay = () => { const p = stage.framePose(['board', 'rack'], { margin: 0.14 }); if (p) void stage.flyTo(p, 700) }
 const frameAll = () => { const p = stage.framePose(undefined, { margin: 0.1 }); if (p) void stage.flyTo(p, 900) }
-framePlay()
+const skip = q.get('skip') === '1'
+function startPlaying() { stage.setPanelMinimized('help', true); framePlay() }
+if (skip) startPlaying()
+else { const pose = stage.facingPose('help', { margin: 0.1 }); if (pose) void stage.flyTo(pose, 700) }   // open on the rules; START flies to the game
 
 function redraw() { board.redraw(); rack.redraw() }
 
@@ -69,6 +75,7 @@ function onAction(a: RackAction) {
   else if (a.name === 'play') return doPlay()
   else if (a.name === 'undo') undo(game)
   else if (a.name === 'clear') clear(game)
+  else if (a.name === 'hint') hint(game)
   else shuffleRack(game)
   redraw()
 }

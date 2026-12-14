@@ -8,7 +8,7 @@ import { C, FONT, clearTo, drawTile, rrect } from './paint'
 
 const P = 16, S = 56, GAP = 8
 export const BOARD_W = P * 2 + 5 * S + 4 * GAP          // 344
-export const BOARD_H = P + MAX_PLAYS * S + (MAX_PLAYS - 1) * GAP + 56
+export const BOARD_H = P + MAX_PLAYS * S + (MAX_PLAYS - 1) * GAP + 84
 const FLIP_STAGGER = 90, FLIP_MS = 360
 
 export function boardContent(getGame: () => Game): PanelContent & { redraw(): void } {
@@ -47,11 +47,22 @@ export function boardContent(getGame: () => Game): PanelContent & { redraw(): vo
           }
         }
       }
+      // revealed letters (from hints): a faint letter in its column on the row being played
+      if (!g.over) for (const i of g.reveals) {
+        const x = P + i * (S + GAP), y = P + g.guesses.length * (S + GAP)
+        if (g.cur[i] !== undefined) continue
+        ctx.strokeStyle = C.good; ctx.lineWidth = 2; ctx.setLineDash([5, 4]); rrect(ctx, x + 1, y + 1, S - 2, S - 2, 6); ctx.stroke(); ctx.setLineDash([])
+        ctx.fillStyle = C.good; ctx.globalAlpha = 0.55; ctx.font = `800 28px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+        ctx.fillText(g.secret[i].toUpperCase(), x + S / 2, y + S / 2 + 1); ctx.globalAlpha = 1
+      }
       // status line
       const sy = P + MAX_PLAYS * (S + GAP) - GAP + 26
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = `500 14px ${FONT}`
       ctx.fillStyle = g.tone === 'good' ? C.good : g.tone === 'bad' ? C.bad : C.dim
       ctx.fillText(g.message, BOARD_W / 2, sy)
+      // the clue, once asked for
+      if (g.clue) { ctx.fillStyle = C.wood; ctx.font = `500 13px ${FONT}`; ctx.fillText(`CLUE  ${g.clue}`, BOARD_W / 2, sy + 28) }
+      else if (!g.over) { ctx.fillStyle = C.dim; ctx.globalAlpha = 0.7; ctx.font = `500 12px ${FONT}`; ctx.fillText('Stuck? Press HINT for a clue.', BOARD_W / 2, sy + 28); ctx.globalAlpha = 1 }
     },
   })
 
