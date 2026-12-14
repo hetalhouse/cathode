@@ -65,7 +65,7 @@ export function newGame(seed: string, decoys = 5, forcedSecret?: string): Game {
   while (extra.length < decoys) extra.push(BAG[Math.floor(r() * BAG.length)])
   const rack = shuffled([...secret, ...extra], r).map((ch, id) => ({ id, ch }))
   const pm = premiumBoard(r)
-  return { secret, rack, pm, guesses: [], cur: [], score: 0, over: false, won: false, message: 'Free hint below. Spell any 5-letter word from the rack.', tone: '', hints: 0, clue: clueFor(secret), reveals: [] }
+  return { secret, rack, pm, guesses: [], cur: [], score: 0, over: false, won: false, message: 'Spell a 5-letter word. Free hint below.', tone: '', hints: 0, clue: clueFor(secret), reveals: [] }
 }
 
 export const tileById = (g: Game, id: number) => g.rack.find((t) => t.id === id)!

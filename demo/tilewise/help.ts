@@ -4,7 +4,7 @@ import { surfaceContent } from '../../src/panelContent'
 import type { PanelContent } from '../../src/panelContent'
 import { C, FONT, clearTo, drawTile, rrect } from './paint'
 
-export const HELP_W = 344, HELP_H = 668
+export const HELP_W = 344, HELP_H = 740
 const P = 18
 const START = { x: P, y: HELP_H - P - 40, w: HELP_W - 2 * P, h: 40 }
 

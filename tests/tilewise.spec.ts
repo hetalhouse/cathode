@@ -7,7 +7,7 @@ import { collectConsoleErrors } from './_helpers';
  * (aimed with stage.clientPointForContent, which inverts the bend), so this proves the canvas rack is playable under curvature.
  * Rack geometry (demo/tilewise/rack.ts): pad 16, gap 8, 5 columns of 56px tiles for the default 10-tile rack; five buttons start at y=150, h=36.
  */
-const SEED = '&seed=spike&curv=-18&skip=1&go=0';
+const SEED = '&seed=spike&curv=-18&skip=1';
 async function open(page: Page, qs = SEED) {
   await page.goto('/tilewise.html?' + qs.replace(/^&/, ''));
   await page.waitForFunction(() => !!(window as any).__tilewise);
@@ -99,10 +99,10 @@ test.describe('Tilewise (cathode spike)', () => {
   });
 
   test('the rules panel opens first and START flies to the game', async ({ page }) => {
-    await open(page, '&seed=spike&curv=-18&go=0');           // no skip: the camera opens on the rules
+    await open(page, '&seed=spike&curv=-18');           // no skip: the camera opens on the rules
     expect(await page.evaluate(() => (window as any).__tilewise.stage.panels.get('help').minimized)).toBe(false);
     await page.screenshot({ path: 'test-results/tilewise-rules.png' });
-    await clickRect(page, 'help', 172, 630 - 18 - 20);   // START PLAYING
+    await clickRect(page, 'help', 172, 740 - 18 - 20);   // START PLAYING
     await page.waitForTimeout(1200);
     expect(await page.evaluate(() => (window as any).__tilewise.stage.panels.get('help').minimized), 'the rules stay on the wall').toBe(false);
     await tileAt(page, 0);                               // and the game is playable from there
@@ -152,7 +152,7 @@ test.describe('Tilewise (cathode spike)', () => {
     await page.touchscreen.tap(pt.x, pt.y); await page.waitForTimeout(200);
     expect((await tw(page).game()).cur.length).toBe(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    expect(await page.locator('#views, #view-wall, #view-play').count(), 'no on-screen view buttons').toBe(0);
+    expect(await page.locator('#views, #view-wall, #view-play, #gostatus').count(), 'nothing floating over the board').toBe(0);
     expect(await page.isVisible('#hud'), 'the hint text is hidden on phones').toBe(false);
     await page.screenshot({ path: 'test-results/tilewise-phone.png' });
     await ctx.close();
@@ -244,16 +244,16 @@ test.describe('Tilewise: words from today\'s news', () => {
 
 test.describe('Tilewise: look', () => {
   test('the default look is convex (a bulging CRT), and ?curv= still overrides it', async ({ page }) => {
-    await open(page, 'seed=spike&skip=1&go=0');
+    await open(page, 'seed=spike&skip=1');
     const cur = await page.evaluate(() => [...(window as any).__tilewise.stage.panels.values()].map((p: any) => p.display.curvature));
     expect(cur).toHaveLength(5);
     expect(cur.every((c: number) => c > 0), JSON.stringify(cur)).toBe(true);
-    await open(page, 'seed=spike&skip=1&curv=-12&go=0');
+    await open(page, 'seed=spike&skip=1&curv=-12');
     expect(await page.evaluate(() => (window as any).__tilewise.stage.panels.get('board').display.curvature)).toBe(-12);
   });
 
   test('every panel has a border frame around bar + body, and it stays through folding', async ({ page }) => {
-    await open(page, 'seed=spike&skip=1&go=0');
+    await open(page, 'seed=spike&skip=1');
     const frames = () => page.evaluate(() => [...(window as any).__tilewise.stage.panels.values()].map((p: any) => ({ has: !!p.frame, h: p.frame ? p.frame.children[2].scale.y : 0 })));
     const before = await frames();
     expect(before.every((f: any) => f.has)).toBe(true);
@@ -265,7 +265,7 @@ test.describe('Tilewise: look', () => {
 
   test.describe('Tilewise: premium squares', () => {
     test('premiums are scattered at random over the whole 6x5 board, repeatably per puzzle', async ({ page }) => {
-      await open(page, 'seed=spike&skip=1&go=0&news=0');
+      await open(page, 'seed=spike&skip=1&news=0');
       const r = await page.evaluate(() => {
         const { newGame } = (window as any).__tilewise.rules;
         const a = newGame('alpha').pm, a2 = newGame('alpha').pm, b = newGame('bravo').pm;
@@ -290,7 +290,7 @@ test.describe('Tilewise: look', () => {
     });
 
     test('a play scores on the premium squares of the row it is played on', async ({ page }) => {
-      await open(page, 'seed=spike&skip=1&go=0&news=0');
+      await open(page, 'seed=spike&skip=1&news=0');
       expect(await page.evaluate(() => (window as any).__tilewise.rules.scoreWord('crane', ['DL', null, 'TL', null, 'DW']))).toBe(24);   // (3x2 + 1 + 1x3 + 1 + 1) x 2
       const words = await page.evaluate(() => {
         const t = (window as any).__tilewise, g = t.game, out: string[] = [];
@@ -305,20 +305,4 @@ test.describe('Tilewise: look', () => {
     });
   });
 
-  test('phone: the Go status is only a small dot, off the board and rack', async ({ browser }) => {
-    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
-    const page = await ctx.newPage();
-    await open(page, 'seed=spike&skip=1&go=sample&news=0');
-    const box = await page.locator('#gostatus').boundingBox();
-    expect(box, 'the dot is there').not.toBeNull();
-    expect(box!.width).toBeLessThanOrEqual(12); expect(box!.height).toBeLessThanOrEqual(12);
-    expect(box!.y, 'in the top corner, not over the rack').toBeLessThan(40);
-    expect(await page.locator('#gostatus').getAttribute('aria-label')).toMatch(/Go/);
-    // and on a desktop the readable chip is still there
-    await ctx.close();
-    const d = await browser.newContext({ viewport: { width: 1280, height: 720 } }); const dp = await d.newPage();
-    await open(dp, 'seed=spike&skip=1&go=sample&news=0');
-    expect((await dp.locator('#gostatus').boundingBox())!.width, 'desktop keeps the readable chip').toBeGreaterThan(80);
-    await d.close();
-  });
 });
