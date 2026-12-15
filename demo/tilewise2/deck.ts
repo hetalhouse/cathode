@@ -32,6 +32,8 @@ export interface DeckHost {
   onAgain(): void
   /** the wheel over the panel: zoom the camera (the stage gives panel-hovered wheel events to the panel, not to the camera) */
   onZoom(deltaY: number): void
+  /** the big START / PLAY button (see Deck.setCta) was pressed */
+  onCta?(kind: 'start' | 'play'): void
 }
 export const MENU_ITEMS: { cmd: MenuCommand; label: string; gap?: boolean }[] = [
   { cmd: 'play', label: 'Play' }, { cmd: 'score', label: 'Score' }, { cmd: 'plays', label: 'Plays' }, { cmd: 'news', label: 'In the news' }, { cmd: 'rules', label: 'Rules' },
@@ -42,8 +44,15 @@ interface Region { id: string; x: number; y: number; w: number; h: number }
 const inside = (r: Region, x: number, y: number) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h
 const easeInOut = (k: number) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2)
 
+export type Cta = 'start' | 'play' | null
+
 export interface Deck extends PanelContent {
   redraw(): void
+  /** a big button at the foot of one page: START on the Rules page, PLAY on the News page. The host sets it and clears it. */
+  readonly cta: Cta
+  setCta(k: Cta): void
+  /** press it from the keyboard; true when it was showing (and fired) */
+  pressCta(): boolean
   readonly page: number
   readonly popup: Popup
   goto(i: number, instant?: boolean): void
@@ -64,6 +73,9 @@ export function deckContent(s: Session, host: DeckHost, opts: DeckOptions = {}):
   const DECK_HH = opts.height ?? DECK_H, PAGE_H = DECK_HH - HEAD - NAV, TOP_H = opts.play?.height ?? BOARD_H
   let invalidate = () => {}, raf = 0
   let page = 0, popup: Popup = null, hover: string | null = null
+  let cta: Cta = null
+  const CTA_PAGE = { start: 4, play: 3 } as const                          // START lives on Rules, PLAY on In the news
+  const ctaRect = { x: 24, y: PAGE_H - 68, w: DECK_W - 48, h: 52 }       // in page coordinates
   let anim: { from: number; to: number; t0: number } | null = null
 
   // ── regions (what can be pressed right now) ────────────────────────────────────────────────────
@@ -82,6 +94,7 @@ export function deckContent(s: Session, host: DeckHost, opts: DeckOptions = {}):
       { id: 'prev', x: 10, y: HEAD + PAGE_H + 6, w: 64, h: 40 }, { id: 'next', x: DECK_W - 74, y: HEAD + PAGE_H + 6, w: 64, h: 40 },
     ]
     PAGES.forEach((_, i) => r.push({ id: 'dot:' + i, x: DECK_W / 2 - PAGES.length * 14 + i * 28, y: HEAD + PAGE_H + 28, w: 28, h: 22 }))
+    if (cta && page === CTA_PAGE[cta] && !anim) r.push({ id: 'cta', x: ctaRect.x, y: HEAD + ctaRect.y, w: ctaRect.w, h: ctaRect.h })
     if (page === 1) r.push({ id: 'b:new', x: 24, y: HEAD + PAGE_H - 116, w: DECK_W - 48, h: 44 }, { id: 'b:restart', x: 24, y: HEAD + PAGE_H - 60, w: DECK_W - 48, h: 44 })
     return r
   }
@@ -143,6 +156,10 @@ export function deckContent(s: Session, host: DeckHost, opts: DeckOptions = {}):
   }
 
   function drawPage(ctx: CanvasRenderingContext2D, i: number, now: number, glow: boolean) {
+    drawPageBody(ctx, i, now, glow)
+    if (cta && CTA_PAGE[cta] === i) drawCta(ctx)
+  }
+  function drawPageBody(ctx: CanvasRenderingContext2D, i: number, now: number, glow: boolean) {
     const g = s.game
     if (i === 0) {
       ctx.save(); ctx.translate(PX, 0); if (opts.play) opts.play.draw(ctx, now, glow); else drawBoard(ctx, g, now, glow); ctx.restore()
@@ -179,10 +196,17 @@ export function deckContent(s: Session, host: DeckHost, opts: DeckOptions = {}):
       })
     } else if (i === 3) {
       ctx.save(); ctx.translate(PX, 0)
-      drawNews(ctx, { stories: [...s.stories], story: s.story, secret: g.secret, over: g.over, won: g.won, status: s.newsStatus }, PAGE_H); ctx.restore()
+      drawNews(ctx, { stories: [...s.stories], story: s.story, secret: g.secret, over: g.over, won: g.won, status: s.newsStatus }, cta === 'play' ? PAGE_H - 70 : PAGE_H)   // (with the PLAY button showing, the credit line sits above it); ctx.restore()
     } else {
       ctx.save(); ctx.translate(PX, 0); if (opts.rules) opts.rules(ctx); else drawHelp(ctx, false, { start: false }); ctx.restore()
     }
+  }
+
+  function drawCta(ctx: CanvasRenderingContext2D) {
+    const r = ctaRect, hot = hover === 'cta'
+    ctx.fillStyle = hot ? '#f8e8c4' : C.wood; ctx.shadowColor = '#ff5ccb'; ctx.shadowBlur = 14; rrect(ctx, r.x, r.y, r.w, r.h, 14); ctx.fill(); ctx.shadowBlur = 0
+    ctx.fillStyle = C.ink; ctx.font = `800 18px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+    ctx.fillText(cta === 'start' ? 'START' : 'PLAY', r.x + r.w / 2, r.y + r.h / 2 + 1)
   }
 
   function drawPopup(ctx: CanvasRenderingContext2D) {
@@ -256,6 +280,9 @@ export function deckContent(s: Session, host: DeckHost, opts: DeckOptions = {}):
   content.open = (p) => { popup = p; kick() }
   content.close = () => { popup = null; kick() }
   content.redraw = kick
+  content.setCta = (k) => { cta = k; kick() }
+  content.pressCta = () => { if (!cta || popup || page !== CTA_PAGE[cta]) return false; const k = cta; host.onCta?.(k); return true }
+  Object.defineProperty(content, 'cta', { get: () => cta })
   Object.defineProperty(content, 'page', { get: () => page })
   Object.defineProperty(content, 'popup', { get: () => popup })
 
@@ -269,6 +296,7 @@ export function deckContent(s: Session, host: DeckHost, opts: DeckOptions = {}):
     const id2 = h.id
     if (h.rack) { host.onRack(h.rack); return 'pointer' }
     if (id2 === 'backdrop') { content.close(); return null }
+    if (id2 === 'cta') { content.pressCta(); return 'pointer' }
     if (id2 === 'chip') { goto(1); return 'pointer' }
     if (id2 === 'menu') { content.open('menu'); return 'pointer' }
     if (id2 === 'prev') { content.prev(); return 'pointer' }
