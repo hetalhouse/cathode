@@ -29,13 +29,9 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, maxW: number): string
   if (line) out.push(line); return out
 }
 
-export function newsContent(view: () => NewsView): PanelContent & { redraw(): void } {
-  let invalidate = () => {}
-  const surface = new CathodeSurface({
-    mode: 'world',
-    paint: (canvas, { dpr }) => {
-      const k = clearTo(canvas, dpr); if (!k) return
-      const { ctx } = k; const v = view(); let y = P
+/** Paint today's headlines (NEWS_W wide, `H` tall) at (0,0) of `ctx`; the secret word is blanked in its headline until the game is over. */
+export function drawNews(ctx: CanvasRenderingContext2D, v: NewsView, H: number) {
+  let y = P
       ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left'
       ctx.fillStyle = C.wood; ctx.font = `800 13px ${FONT}`; ctx.fillText('TODAY’S HEADLINES', P, y + 12); y += 24
       if (!v.stories.length) {
@@ -65,7 +61,16 @@ export function newsContent(view: () => NewsView): PanelContent & { redraw(): vo
         y += h + 12
       })
       ctx.fillStyle = C.dim; ctx.globalAlpha = 0.6; ctx.font = `500 10px ${FONT}`
-      ctx.fillText('via Wikipedia · In the news', P, NEWS_H - 10); ctx.globalAlpha = 1
+      ctx.fillText('via Wikipedia · In the news', P, H - 10); ctx.globalAlpha = 1
+}
+
+export function newsContent(view: () => NewsView): PanelContent & { redraw(): void } {
+  let invalidate = () => {}
+  const surface = new CathodeSurface({
+    mode: 'world',
+    paint: (canvas, { dpr }) => {
+      const k = clearTo(canvas, dpr); if (!k) return
+      drawNews(k.ctx, view(), NEWS_H)
     },
   })
   const content = surfaceContent(surface, NEWS_W, NEWS_H, {

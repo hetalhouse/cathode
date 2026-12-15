@@ -7,7 +7,8 @@ import * as THREE from 'three'
 
 const N = 1600
 const X = 24, Y = 14, Z_NEAR = 3, Z_FAR = -60
-const FLOOR_Y = -1.7, CEIL_Y = 2.6
+export const FLOOR_Y = -1.7
+const CEIL_Y = 2.6
 /** deep indigo-black the whole scene fades into (the stage clears to the same colour) */
 export const BG = 0x07040f
 

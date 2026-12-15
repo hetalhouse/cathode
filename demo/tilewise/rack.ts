@@ -24,22 +24,9 @@ function layout(g: Game) {
 }
 export const rackHeight = (g: Game) => layout(g).height
 
-export function rackContent(getGame: () => Game, onAction: (a: RackAction) => void): PanelContent & { redraw(): void } {
-  let invalidate = () => {}, hover: string | null = null
-  const key = (a: RackAction | null) => (a ? (a.type === 'tile' ? `t${a.id}` : a.name) : null)
-
-  const hit = (x: number, y: number): RackAction | null => {
-    const L = layout(getGame()), g = getGame()
-    for (const t of L.tiles) if (x >= t.x && x <= t.x + t.w && y >= t.y && y <= t.y + t.h && !g.cur.includes(t.id) && !g.over) return { type: 'tile', id: t.id }
-    for (const b of L.btns) if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) return { type: 'btn', name: b.name }
-    return null
-  }
-
-  const surface = new CathodeSurface({
-    mode: 'world',
-    paint: (canvas, { dpr }) => {
-      const k = clearTo(canvas, dpr); if (!k) return
-      const { ctx } = k, g = getGame(), L = layout(g), st = letterStatus(g)
+/** Paint the rack tiles and the PLAY / UNDO / CLEAR / SHUFFLE / HINT buttons at (0,0) of `ctx` (RACK_W wide); `hover` is the key of the hovered tile ('t<id>') or button. */
+export function drawRack(ctx: CanvasRenderingContext2D, g: Game, hover: string | null) {
+  const L = layout(g), st = letterStatus(g)
       for (const r of L.tiles) {
         const ch = g.rack.find((t) => t.id === r.id)!.ch
         const kind: TileKind = st[ch] ?? 'wood'
@@ -57,6 +44,28 @@ export function rackContent(getGame: () => Game, onAction: (a: RackAction) => vo
         ctx.fillText(label[b.name], b.x + b.w / 2, b.y + b.h / 2 + 1)
         ctx.globalAlpha = 1
       }
+}
+
+/** what is at (x, y) in rack space: a tile you can still use, a button, or nothing */
+export function hitRack(g: Game, x: number, y: number): RackAction | null {
+  const L = layout(g)
+  for (const t of L.tiles) if (x >= t.x && x <= t.x + t.w && y >= t.y && y <= t.y + t.h && !g.cur.includes(t.id) && !g.over) return { type: 'tile', id: t.id }
+  for (const b of L.btns) if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) return { type: 'btn', name: b.name }
+  return null
+}
+export const rackKey = (a: RackAction | null) => (a ? (a.type === 'tile' ? `t${a.id}` : a.name) : null)
+
+export function rackContent(getGame: () => Game, onAction: (a: RackAction) => void): PanelContent & { redraw(): void } {
+  let invalidate = () => {}, hover: string | null = null
+  const key = (a: RackAction | null) => (a ? (a.type === 'tile' ? `t${a.id}` : a.name) : null)
+
+  const hit = (x: number, y: number) => hitRack(getGame(), x, y)
+
+  const surface = new CathodeSurface({
+    mode: 'world',
+    paint: (canvas, { dpr }) => {
+      const k = clearTo(canvas, dpr); if (!k) return
+      drawRack(k.ctx, getGame(), hover)
     },
   })
 
