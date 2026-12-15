@@ -15,6 +15,8 @@ export interface Session {
   readonly game: Game
   readonly entries: readonly LogLine[]
   readonly round: number
+  /** counts every puzzle STARTED by newPuzzle / restart / the rack's NEW — not the first puzzle, and not the news swapping it before play begins */
+  readonly serial: number
   /** points from finished rounds; the running total is banked + game.score */
   readonly banked: number
   readonly stories: readonly string[]
@@ -48,7 +50,7 @@ export function createSession(q: URLSearchParams, onChange: () => void, onEnd: (
   const dateKey = new Date().toISOString().slice(0, 10)
   let stories: string[] = [], pool: Candidate[] = [], poolAt = 0, story = -1
   let newsStatus = useNews ? 'Loading today’s headlines…' : 'Headlines are off for this fixed puzzle (?seed= / ?news=0).'
-  let round = 1, banked = 0, plays = 0
+  let round = 1, banked = 0, plays = 0, serial = 0
   let entries: LogLine[] = []
 
   function puzzleFrom(c: Candidate | undefined): Game {
@@ -63,7 +65,7 @@ export function createSession(q: URLSearchParams, onChange: () => void, onEnd: (
   function newPuzzle(bank = true) {
     seedSource = `${Date.now()}-${Math.random()}`
     if (bank) banked += game.score
-    round++; plays = 0
+    round++; plays = 0; serial++
     game = puzzleFrom(pool.length ? pool[poolAt++ % pool.length] : undefined)
     log({ ts: '··', level: 'debug', text: `—— round ${round} ——` })
     onChange()
@@ -87,7 +89,7 @@ export function createSession(q: URLSearchParams, onChange: () => void, onEnd: (
   }
 
   const self: Session = {
-    get game() { return game }, get entries() { return entries }, get round() { return round }, get banked() { return banked },
+    get game() { return game }, get entries() { return entries }, get round() { return round }, get serial() { return serial }, get banked() { return banked },
     get stories() { return stories }, get story() { return story }, get newsStatus() { return newsStatus },
     act(a) {
       if (a.type === 'tile') addTile(game, a.id)

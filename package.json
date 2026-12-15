@@ -56,6 +56,7 @@
     "build:tilewise:pages": "vite build --config vite.tilewise.config.ts",
     "build:tilewise2:pages": "TILEWISE_PAGE=tilewise2 vite build --config vite.tilewise.config.ts",
     "build:tilewise3:pages": "TILEWISE_PAGE=tilewise3 vite build --config vite.tilewise.config.ts",
+    "build:tilewise4:pages": "TILEWISE_PAGE=tilewise4 vite build --config vite.tilewise.config.ts",
     "prepare": "npm run build",
     "capture:bend": "bash tools/capture-bend.sh",
     "capture:workspace": "bash tools/capture-workspace.sh"
