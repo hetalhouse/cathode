@@ -86,12 +86,12 @@ test.describe('tilewise2: pages and pop-ups inside the panel', () => {
     await tap(page, ...MENU); expect((await T(page).ui()).popup).toBe('menu');
     await page.keyboard.press('Escape'); expect((await T(page).ui()).popup).toBeNull();
     await tap(page, ...MENU); await tap(page, 60, HEAD + 600); expect((await T(page).ui()).popup, 'a tap outside closes it').toBeNull();
-    // items (see MENU_ITEMS): Play, Score, Plays, In the news, Rules, Reset view, New puzzle, Restart game — 44px rows from the card's top
+    // items (see MENU_ITEMS): Play, Score, Plays, In the news, Rules, Maximize, Reset view, New puzzle, Restart game — 44px rows from the card's top
     const item = (i: number) => [W - 232 + 20 + 80, HEAD - 2 + 8 + i * 44 + 22] as const;
     for (const [i, pg] of [[4, 4], [3, 3], [2, 2], [1, 1]] as const) { await tap(page, ...MENU); await tap(page, ...item(i)); await page.waitForTimeout(400); expect(await T(page).ui(), `item ${i}`).toEqual({ page: pg, popup: null }); }
     await tap(page, ...MENU); await tap(page, ...item(0)); await page.waitForTimeout(400); expect(await T(page).ui()).toEqual({ page: 0, popup: null });
-    await tap(page, ...MENU); await tap(page, ...item(6)); expect((await T(page).g()).round, 'New puzzle').toBe(2);
-    await tap(page, ...MENU); await tap(page, ...item(7)); expect((await T(page).g()).round, 'Restart game').toBe(1);
+    await tap(page, ...MENU); await tap(page, ...item(7)); expect((await T(page).g()).round, 'New puzzle').toBe(2);
+    await tap(page, ...MENU); await tap(page, ...item(8)); expect((await T(page).g()).round, 'Restart game').toBe(1);
     await tap(page, ...MENU); await page.waitForTimeout(250); await page.screenshot({ path: 'test-results/t2-menu-popup.png' });
   });
 
@@ -145,13 +145,15 @@ test.describe('tilewise2: pages and pop-ups inside the panel', () => {
 });
 
 test.describe('tilewise2: a floating phone on the web, an app on a phone', () => {
-  test('wide screen: the panel floats and sways, with room round it', async ({ page }) => {
+  test('wide screen: the panel sways slowly side to side, never bobs up and down, with room round it', async ({ page }) => {
     await open(page, 'seed=spike&news=0');                              // float on
     expect(await page.evaluate(() => (window as any).__tilewise2.appMode)).toBe(false);
-    const pose = () => page.evaluate(() => { const g = (window as any).__tilewise2.panel.group; return { y: g.position.y, ry: g.rotation.y }; });
-    const a = await pose(); await page.waitForTimeout(1500); const b = await pose();
-    expect(Math.abs(b.y - a.y) + Math.abs(b.ry - a.ry), 'it moves').toBeGreaterThan(0.001);
-    expect(Math.abs(b.ry), 'a gentle sway').toBeLessThan(0.08);
+    const pose = () => page.evaluate(() => { const g = (window as any).__tilewise2.panel.group; return { y: g.position.y, rx: g.rotation.x, ry: g.rotation.y }; });
+    const seen = []; for (let i = 0; i < 6; i++) { seen.push(await pose()); await page.waitForTimeout(700); }
+    expect(new Set(seen.map((p) => p.y)).size, 'no vertical movement: it does not bob').toBe(1);
+    expect(new Set(seen.map((p) => p.rx)).size, 'no nodding').toBe(1);
+    expect(new Set(seen.map((p) => p.ry)).size, 'but it does sway').toBeGreaterThan(2);
+    expect(Math.max(...seen.map((p) => Math.abs(p.ry))), 'a gentle sway').toBeLessThanOrEqual(0.036);
     const box = await page.evaluate(() => { const s = (window as any).__tilewise2.stage, tl = s.clientPointForContent('deck', 4, 4), br = s.clientPointForContent('deck', 356, 796); return { w: br.x - tl.x, h: br.y - tl.y, vw: innerWidth, vh: innerHeight }; });
     expect(box.w, 'room round it on the sides').toBeLessThan(box.vw * 0.4); expect(box.h, 'and above and below').toBeLessThan(box.vh * 0.92);
     expect(await page.evaluate(() => !!(window as any).__tilewise2.stage.scene.children.find((c: any) => c.material?.blending === 2)), 'the glow under it').toBe(true);
@@ -196,5 +198,90 @@ test.describe('tilewise2: headlines', () => {
     await playSecret(page); await page.waitForTimeout(1400);
     expect((await T(page).ui()).popup).toBe('result');
     await page.screenshot({ path: 'test-results/t2-result-news.png' });
+  });
+
+  test.describe('tilewise2: maximize', () => {
+    const z = (page: Page) => page.evaluate(() => +(window as any).__tilewise2.stage.camera.position.z.toFixed(2));
+    /** the middle of the title bar ON SCREEN, found by asking the stage (the bar's place shifts with the bend) */
+    const barPoint = (page: Page) => page.evaluate(() => {
+      const s = (window as any).__tilewise2.stage, a = s.clientPointForContent('deck', 180, 0); let first = -1, last = -1;
+      for (let y = a.y + 6; y > a.y - 120; y -= 1) { const h = s.pick(a.x - 40, y); if (h && h.part === 'bar' && !h.control) { if (first < 0) first = y; last = y } else if (first >= 0) break }
+      return { x: a.x - 40, y: (first + last) / 2 };
+    });
+
+    test('the title bar has a □ button; maximizing fills the screen, and again (or Esc) goes back', async ({ page }) => {
+      await open(page);
+      expect(await page.evaluate(() => (window as any).__tilewise2.panel.controls)).toEqual(['maximize']);
+      const start = await z(page);
+      await page.evaluate(() => (window as any).__tilewise2.toggleMax()); await page.waitForTimeout(1000);
+      expect(await z(page), 'closer: the panel is bigger on screen').toBeLessThan(start - 0.4);
+      const fill = await page.evaluate(() => { const s = (window as any).__tilewise2.stage, tl = s.clientPointForContent('deck', 2, 2), br = s.clientPointForContent('deck', 358, 798); return { h: br.y - tl.y, vh: innerHeight }; });
+      expect(fill.h / fill.vh, 'it nearly fills the height').toBeGreaterThan(0.85);
+      expect(await page.locator('#hud').isHidden(), 'the help text gets out of the way').toBe(true);
+      await page.screenshot({ path: 'test-results/t2-maximized.png' });
+      await page.evaluate(() => (window as any).__tilewise2.toggleMax()); await page.waitForTimeout(1000);
+      expect(await z(page), 'back where it was').toBeCloseTo(start, 1);
+      expect(await page.locator('#hud').isVisible(), 'and the help text returns').toBe(true);
+      await page.evaluate(() => (window as any).__tilewise2.toggleMax()); await page.waitForTimeout(1000);
+      await page.keyboard.press('Escape'); await page.waitForTimeout(1000);
+      expect(await z(page), 'Esc goes back too').toBeCloseTo(start, 1);
+    });
+
+    test('a double-click on the title bar maximizes (and again restores); so does the menu item', async ({ page }) => {
+      await open(page);
+      const start = await z(page);
+      const b = await barPoint(page); await page.mouse.dblclick(b.x, b.y); await page.waitForTimeout(1100);
+      expect(await page.evaluate(() => (window as any).__tilewise2.maxed), 'double-click maximized it').toBe(true); expect(await z(page)).toBeLessThan(start - 0.4);
+      const b2 = await barPoint(page); await page.mouse.dblclick(b2.x, b2.y); await page.waitForTimeout(1100);
+      expect(await page.evaluate(() => (window as any).__tilewise2.maxed), 'and again restores').toBe(false); expect(await z(page)).toBeCloseTo(start, 1);
+      await tap(page, ...MENU); await tap(page, W - 232 + 100, 56 - 2 + 8 + 5 * 44 + 22); await page.waitForTimeout(1100);   // "Maximize"
+      expect(await page.evaluate(() => (window as any).__tilewise2.maxed), 'the menu item maximizes').toBe(true);
+    });
+
+    test('Reset view always returns to the normal framing', async ({ page }) => {
+      await open(page);
+      const start = await z(page);
+      await page.evaluate(() => (window as any).__tilewise2.toggleMax()); await page.waitForTimeout(900);
+      await page.evaluate(() => (window as any).__tilewise2.command('view')); await page.waitForTimeout(1000);
+      expect(await page.evaluate(() => (window as any).__tilewise2.maxed)).toBe(false); expect(await z(page)).toBeCloseTo(start, 1);
+    });
+  });
+
+  test.describe('tilewise2: zoom stays centred', () => {
+    const cam = (page: Page) => page.evaluate(() => { const c = (window as any).__tilewise2.stage.camera.position; return { x: +c.x.toFixed(3), y: +c.y.toFixed(3), z: +c.z.toFixed(3) }; });
+    const mid = (page: Page) => page.evaluate(() => { const p = (window as any).__tilewise2.stage.clientPointForContent('deck', 180, 400); return { x: p.x, y: p.y, vw: innerWidth, vh: innerHeight }; });
+    const wheel = async (page: Page, x: number, y: number, dy: number, n = 5) => { await page.mouse.move(x, y); for (let i = 0; i < n; i++) { await page.mouse.wheel(0, dy); await page.waitForTimeout(60); } await page.waitForTimeout(500); };
+
+    test('zooming in and back out with the cursor OFF to one side leaves the panel centred', async ({ page }) => {
+      await open(page);
+      const start = await cam(page);
+      await wheel(page, 1150, 120, -200);                                  // the cursor is over the background, top right
+      const closer = await cam(page); expect(closer.z, 'it zoomed in').toBeLessThan(start.z - 0.3);
+      expect(closer.x, 'still centred sideways while zoomed').toBeCloseTo(start.x, 2); expect(closer.y, 'and vertically').toBeCloseTo(start.y, 2);
+      await wheel(page, 1150, 120, 200, 12);                               // and back out
+      const back = await cam(page);
+      expect(back.x).toBeCloseTo(start.x, 2); expect(back.y).toBeCloseTo(start.y, 2);
+      const m = await mid(page); expect(Math.abs(m.x - m.vw / 2), 'the panel is centred on screen').toBeLessThan(6);
+    });
+
+    test('the wheel over the panel itself zooms too, and keeps it centred', async ({ page }) => {
+      await open(page);
+      const start = await cam(page), m0 = await mid(page);
+      await wheel(page, m0.x, m0.y - 100, -200, 3);                        // over the board (3 notches: stays inside the zoom limits)
+      const closer = await cam(page); expect(closer.z, 'zoomed in over the panel').toBeLessThan(start.z - 0.3);
+      expect(closer.x).toBeCloseTo(start.x, 2); expect(closer.y).toBeCloseTo(start.y, 2);
+      await wheel(page, m0.x, m0.y - 100, 200, 3);                         // the same notches back out
+      const back = await cam(page); expect(back.z, 'and back out').toBeCloseTo(start.z, 0); expect(back.x).toBeCloseTo(start.x, 2); expect(back.y).toBeCloseTo(start.y, 2);
+    });
+
+    test('it cannot be zoomed to nothing or flung far away', async ({ page }) => {
+      await open(page);
+      await page.evaluate(() => { for (let i = 0; i < 60; i++) (window as any).__tilewise2.zoomBy(-300); });
+      const near = await page.evaluate(() => { const t = (window as any).__tilewise2, c = t.stage.camera.position, p = t.panel.group.position; return Math.hypot(c.x - p.x, c.y - p.y, c.z - p.z); });
+      expect(near).toBeGreaterThanOrEqual(1.29);
+      await page.evaluate(() => { for (let i = 0; i < 80; i++) (window as any).__tilewise2.zoomBy(400); });
+      const far = await page.evaluate(() => { const t = (window as any).__tilewise2, c = t.stage.camera.position, p = t.panel.group.position; return Math.hypot(c.x - p.x, c.y - p.y, c.z - p.z); });
+      expect(far).toBeLessThanOrEqual(14.01);
+    });
   });
 });
