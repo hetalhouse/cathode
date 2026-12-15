@@ -11,16 +11,8 @@ export const BOARD_W = P * 2 + 5 * S + 4 * GAP          // 344
 export const BOARD_H = P + MAX_PLAYS * S + (MAX_PLAYS - 1) * GAP + 84
 const FLIP_STAGGER = 90, FLIP_MS = 360, SHAKE_MS = 450
 
-export function boardContent(getGame: () => Game): PanelContent & { redraw(): void } {
-  let invalidate = () => {}, raf = 0
-
-  const animating = (now: number) => getGame().guesses.some((g) => now - g.at < 4 * FLIP_STAGGER + FLIP_MS + 40) || now - getGame().rejectedAt < SHAKE_MS + 40
-
-  const surface = new CathodeSurface({
-    mode: 'world',
-    paint: (canvas, { dpr, glow }) => {
-      const k = clearTo(canvas, dpr); if (!k) return
-      const { ctx } = k, g = getGame(), now = performance.now()
+/** Paint one board (6 rows of 5 squares, the flip / shake animations, the status and hint lines) at (0,0) of `ctx`, BOARD_W x BOARD_H logical px. Used by the panel below and by tilewise2's single panel. */
+export function drawBoard(ctx: CanvasRenderingContext2D, g: Game, now: number, glow: boolean) {
       for (let r = 0; r < MAX_PLAYS; r++) {
         const y = P + r * (S + GAP), gu = g.guesses[r], locked = r >= g.maxPlays, isCur = r === g.guesses.length && !g.over && !locked
         if (locked) {                                           // this round gives fewer plays: the extra rows are closed
@@ -77,6 +69,21 @@ export function boardContent(getGame: () => Game): PanelContent & { redraw(): vo
       // the clue, once asked for
       if (g.clue) { ctx.fillStyle = C.wood; ctx.font = `500 13px ${FONT}`; ctx.fillText(`Hint: ${g.clue}`, BOARD_W / 2, sy + 26) }
       if (!g.over && g.hints < g.maxHints) { ctx.fillStyle = C.dim; ctx.globalAlpha = 0.7; ctx.font = `500 12px ${FONT}`; ctx.fillText(`Still stuck? HINT reveals a letter (−${g.hintCost}).`, BOARD_W / 2, sy + 46); ctx.globalAlpha = 1 }
+}
+
+/** is anything on the board still moving (a flip reveal, a shaking row)? */
+export const boardAnimating = (g: Game, now: number) => g.guesses.some((x) => now - x.at < 4 * FLIP_STAGGER + FLIP_MS + 40) || now - g.rejectedAt < SHAKE_MS + 40
+
+export function boardContent(getGame: () => Game): PanelContent & { redraw(): void } {
+  let invalidate = () => {}, raf = 0
+
+  const animating = (now: number) => boardAnimating(getGame(), now)
+
+  const surface = new CathodeSurface({
+    mode: 'world',
+    paint: (canvas, { dpr, glow }) => {
+      const k = clearTo(canvas, dpr); if (!k) return
+      drawBoard(k.ctx, getGame(), performance.now(), glow)
     },
   })
 

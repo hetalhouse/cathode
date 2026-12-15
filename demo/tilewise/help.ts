@@ -14,13 +14,9 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, maxW: number): string
   if (line) out.push(line); return out
 }
 
-export function helpContent(onStart: () => void): PanelContent {
-  let invalidate = () => {}, hover = false
-  const surface = new CathodeSurface({
-    mode: 'world',
-    paint: (canvas, { dpr }) => {
-      const k = clearTo(canvas, dpr); if (!k) return
-      const { ctx } = k; let y = P
+/** Paint the rules (HELP_W wide) at (0,0) of `ctx`; with `start` (default) the START PLAYING button sits at the bottom. Returns where the text ended. */
+export function drawHelp(ctx: CanvasRenderingContext2D, hover: boolean, opts: { start?: boolean } = {}): number {
+  let y = P
       const heading = (t: string) => { ctx.fillStyle = C.wood; ctx.font = `800 13px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.fillText(t, P, y + 12); y += 22 }
       const para = (t: string, color = C.text) => { ctx.fillStyle = color; ctx.font = `500 13px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; for (const l of wrap(ctx, t, HELP_W - 2 * P)) { ctx.fillText(l, P, y + 12); y += 18 } y += 8 }
 
@@ -43,9 +39,20 @@ export function helpContent(onStart: () => void): PanelContent {
       heading('EVERY ROUND IS HARDER')
       para('A bigger rack, fewer plays, a weaker free hint, and hints that cost more and run out.', C.near)
 
+      if (opts.start === false) return y
       const b = START
       ctx.fillStyle = hover ? '#f2dfb4' : C.wood; rrect(ctx, b.x, b.y, b.w, b.h, 8); ctx.fill()
       ctx.fillStyle = C.ink; ctx.font = `800 14px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('START PLAYING', b.x + b.w / 2, b.y + b.h / 2 + 1)
+  return y
+}
+
+export function helpContent(onStart: () => void): PanelContent {
+  let invalidate = () => {}, hover = false
+  const surface = new CathodeSurface({
+    mode: 'world',
+    paint: (canvas, { dpr }) => {
+      const k = clearTo(canvas, dpr); if (!k) return
+      drawHelp(k.ctx, hover)
     },
   })
   const inBtn = (x: number, y: number) => x >= START.x && x <= START.x + START.w && y >= START.y && y <= START.y + START.h
