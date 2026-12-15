@@ -54,6 +54,7 @@
     "capture:hero": "bash tools/capture-hero.sh",
     "build:demo:pages": "vite build --base=/cathode/",
     "build:tilewise:pages": "vite build --config vite.tilewise.config.ts",
+    "build:tilewise2:pages": "TILEWISE_PAGE=tilewise2 vite build --config vite.tilewise.config.ts",
     "prepare": "npm run build",
     "capture:bend": "bash tools/capture-bend.sh",
     "capture:workspace": "bash tools/capture-workspace.sh"
