@@ -26,13 +26,22 @@ export interface Session {
   undo(): void
   /** PLAY, or — when the round is over — the next puzzle */
   submit(): void
+  /** the clock ran out with the word still unplayed: play what is there (a non-word as a probe) or, with fewer than five tiles, lose the play */
+  timeout(row: number): void
   newPuzzle(bank?: boolean): void
   /** round 1, an empty log, a zero total */
   restart(): void
   loadNews(doFetch?: typeof fetch): Promise<void>
 }
 
-export function createSession(q: URLSearchParams, onChange: () => void, onEnd: (e: RoundEnd) => void, onPlay: () => void = () => {}): Session {
+/** Hooks for variants of the game (tilewise3's falling row): how many premium rows to lay out, which row a play scores on, and extra points after a play. */
+export interface SessionOptions {
+  rows?: number
+  playRow?: () => number
+  afterPlay?: (gu: Guess, row: number) => { bonus: number; text: string } | null
+}
+
+export function createSession(q: URLSearchParams, onChange: () => void, onEnd: (e: RoundEnd) => void, onPlay: () => void = () => {}, opts: SessionOptions = {}): Session {
   const decoys = Number(q.get('decoys') ?? 5)
   let seedSource = q.get('seed') ?? new Date().toISOString().slice(0, 10)
   const useNews = q.get('news') === '1' || (q.get('news') !== '0' && !q.has('seed'))
@@ -44,7 +53,7 @@ export function createSession(q: URLSearchParams, onChange: () => void, onEnd: (
 
   function puzzleFrom(c: Candidate | undefined): Game {
     story = c ? c.story : -1
-    const g = newGame(seedSource, decoys, c?.word, Math.max(0, round - 1))                   // level = round − 1
+    const g = newGame(seedSource, decoys, c?.word, Math.max(0, round - 1), { rows: opts.rows })                   // level = round − 1
     if (c && stories[c.story] && g.level < 3) g.clue = headlineHint(stories[c.story], c.word) || g.clue   // the free hint IS the headline, blanked
     return g
   }
@@ -62,11 +71,14 @@ export function createSession(q: URLSearchParams, onChange: () => void, onEnd: (
 
   function submit() {
     if (game.over) { newPuzzle(); return }
-    const gu: Guess | null = play(game, performance.now())
+    const row = opts.playRow?.() ?? game.guesses.length
+    const gu: Guess | null = play(game, performance.now(), row)
     if (gu) {
       plays++
       const probe = gu.pts === 0 && !VALID.has(gu.word)
       log({ ts: plays, level: game.won ? 'success' : game.over ? 'error' : probe ? 'warn' : 'info', text: `${gu.word.toUpperCase()}  ${probe ? 'probe  0' : '+' + gu.pts}   ${gu.res.map((r) => (r === 'hit' ? '■' : r === 'near' ? '◧' : '□')).join('')}` })
+      const extra = opts.afterPlay?.(gu, row)
+      if (extra && extra.bonus) { game.score += extra.bonus; log({ ts: 'drop', level: 'success', text: extra.text }) }
       if (game.over && story >= 0) log({ ts: plays, level: 'info', text: `${game.secret.toUpperCase()} — ${stories[story]}` })
       onPlay()
       if (game.over) onEnd(game.won ? 'won' : 'lost')
@@ -91,6 +103,23 @@ export function createSession(q: URLSearchParams, onChange: () => void, onEnd: (
     letter(ch) { if (!game.over) { addLetter(game, ch); onChange() } },
     undo() { undo(game); onChange() },
     submit,
+    timeout(row) {
+      if (game.over) return
+      const g = game
+      if (g.cur.length === 5) {
+        const w = g.cur.map((id) => g.rack.find((t) => t.id === id)!.ch).join('')
+        if (!VALID.has(w)) g.pending = w                                    // too late to ask twice: it goes in as a probe
+        submit(); return
+      }
+      // fewer than five tiles: the row lands empty. It costs a play, scores nothing and shows nothing.
+      g.cur = []; g.pending = null
+      g.guesses.push({ word: '·····', res: ['miss', 'miss', 'miss', 'miss', 'miss'], pts: 0, at: performance.now() }); plays++
+      log({ ts: plays, level: 'warn', text: `too slow  row ${row + 1} landed empty` })
+      const left = g.maxPlays - g.guesses.length
+      if (left <= 0) { g.over = true; g.tone = 'bad'; g.message = `Out of plays. It was ${g.secret.toUpperCase()}.`; if (story >= 0) log({ ts: plays, level: 'info', text: `${g.secret.toUpperCase()} — ${stories[story]}` }); onEnd('lost') }
+      else { g.message = `Too slow: the row landed empty. ${left} play${left > 1 ? 's' : ''} left.`; g.tone = 'bad' }
+      onChange()
+    },
     newPuzzle,
     restart() { entries = []; round = 0; poolAt = 0; banked = 0; newPuzzle(false) },
     async loadNews(doFetch?: typeof fetch) {

@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Tilewise 3 · Drop</title>
+  <meta name="robots" content="noindex, nofollow" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&display=swap" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; background: #07040f; overflow: hidden; }
+    #stage { position: fixed; inset: 0; touch-action: none; }
+    @media (max-width: 720px) { #hud { display: none; } }
+    #hud { position: fixed; left: 12px; bottom: 10px; max-width: 360px; color: #ff9ee6; font: 12px/1.5 ui-monospace, Menlo, monospace; opacity: .75; pointer-events: none; }
+    body.maxed #hud { display: none; }                                  /* the maximized panel owns the screen */
+  </style>
+</head>
+<body>
+  <div id="stage"></div>
+  <div id="hud">Tilewise 3 · Drop · the row falls: PLAY early for a bonus, or wait for a better row · type or tap tiles · Enter plays · ◀ ▶ change page · Esc closes a pop-up</div>
+  <script type="module" src="/demo/tilewise3.ts"></script>
+</body>
+</html>

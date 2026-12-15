@@ -70,8 +70,8 @@ export function shuffled<T>(arr: T[], r: () => number): T[] {
 
 /** `forcedSecret`: use this 5-letter word (e.g. one taken from today's headlines) instead of drawing from the built-in list */
 /** Every square draws its own premium (about 4 in 10 get one); at most one DW per row, since two would quadruple a word. */
-export function premiumBoard(r: () => number): Premium[][] {
-  return Array.from({ length: MAX_PLAYS }, () => {
+export function premiumBoard(r: () => number, rows = MAX_PLAYS): Premium[][] {
+  return Array.from({ length: rows }, () => {
     let dw = false
     return Array.from({ length: 5 }, (): Premium => {
       const x = r()
@@ -84,7 +84,8 @@ export function premiumBoard(r: () => number): Premium[][] {
   })
 }
 
-export function newGame(seed: string, decoys = 5, forcedSecret?: string, level = 0): Game {
+/** `opts.rows`: how many rows of premium squares to lay out (default: one per play; tilewise3's falling well has more) */
+export function newGame(seed: string, decoys = 5, forcedSecret?: string, level = 0, opts: { rows?: number } = {}): Game {
   const dif = difficulty(level)
   const r = rngFrom(seed + '|' + decoys + '|' + dif.extraDecoys)
   const drawn = ANSWERS[Math.floor(r() * ANSWERS.length)]
@@ -93,7 +94,7 @@ export function newGame(seed: string, decoys = 5, forcedSecret?: string, level =
   while (extra.length < decoys + dif.extraDecoys) extra.push(BAG[Math.floor(r() * BAG.length)])
   for (let i = 0; i < dif.lookalikes; i++) extra[i] = secret[Math.floor(r() * 5)]     // extra copies of the secret's own letters
   const rack = shuffled([...secret, ...extra], r).map((ch, id) => ({ id, ch }))
-  const pm = premiumBoard(r)
+  const pm = premiumBoard(r, opts.rows)
   const clue = dif.freeHint === 'full' ? clueFor(secret) : dif.freeHint === 'letter' ? `It starts with ${secret[0].toUpperCase()}.` : null
   return {
     secret, rack, pm, guesses: [], cur: [], score: 0, over: false, won: false,
@@ -149,9 +150,9 @@ export function shuffleRack(g: Game) { g.rack = shuffled(g.rack, Math.random) }
 /**
  * Play the current five tiles. A word that is not in the list is NOT silently stuck on the row: the first PLAY rejects it (the row shakes, the message says
  * what to do) and remembers it; PLAY again on the same tiles plays it as a PROBE — it still costs a play and still shows the colours, but scores 0.
- * Returns the Guess, or null when nothing was played.
+ * The word scores on the premium squares of `row` (default: the next row down the board; tilewise3 passes the row the falling word is in). Returns the Guess, or null when nothing was played.
  */
-export function play(g: Game, now: number): Guess | null {
+export function play(g: Game, now: number, row = g.guesses.length): Guess | null {
   if (g.over || g.cur.length !== 5) return null
   const w = curWord(g)
   const real = VALID.has(w)
@@ -160,7 +161,7 @@ export function play(g: Game, now: number): Guess | null {
     g.message = `${w.toUpperCase()} isn't a word. PLAY again to try it anyway (0 points), or CLEAR.`
     return null
   }
-  const gu: Guess = { word: w, res: evaluate(w, g.secret), pts: real ? scoreWord(w, g.pm[g.guesses.length]) : 0, at: now }
+  const gu: Guess = { word: w, res: evaluate(w, g.secret), pts: real ? scoreWord(w, g.pm[row]) : 0, at: now }
   g.guesses.push(gu); g.score += gu.pts; g.cur = []; g.pending = null
   const left = g.maxPlays - g.guesses.length
   if (w === g.secret) {

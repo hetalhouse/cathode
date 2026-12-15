@@ -16,7 +16,7 @@ import { C, FONT, clearTo, drawTile, rrect } from '../tilewise/paint'
 import type { Session } from './session'
 
 export const DECK_W = 360, DECK_H = 800
-const HEAD = 56, NAV = 52, PAGE_H = DECK_H - HEAD - NAV, PX = 8
+const HEAD = 56, NAV = 52, PX = 8
 const SLIDE_MS = 240
 
 export const PAGES = [
@@ -53,7 +53,15 @@ export interface Deck extends PanelContent {
   close(): void
 }
 
-export function deckContent(s: Session, host: DeckHost): Deck {
+/** Variants of the panel (tilewise3): a taller panel, a different top half of the Play page, different rules text. */
+export interface DeckOptions {
+  height?: number
+  play?: { height: number; draw(ctx: CanvasRenderingContext2D, now: number, glow: boolean): void; animating?(): boolean }
+  rules?: (ctx: CanvasRenderingContext2D) => void
+}
+
+export function deckContent(s: Session, host: DeckHost, opts: DeckOptions = {}): Deck {
+  const DECK_HH = opts.height ?? DECK_H, PAGE_H = DECK_HH - HEAD - NAV, TOP_H = opts.play?.height ?? BOARD_H
   let invalidate = () => {}, raf = 0
   let page = 0, popup: Popup = null, hover: string | null = null
   let anim: { from: number; to: number; t0: number } | null = null
@@ -77,7 +85,7 @@ export function deckContent(s: Session, host: DeckHost): Deck {
     if (page === 1) r.push({ id: 'b:new', x: 24, y: HEAD + PAGE_H - 116, w: DECK_W - 48, h: 44 }, { id: 'b:restart', x: 24, y: HEAD + PAGE_H - 60, w: DECK_W - 48, h: 44 })
     return r
   }
-  const rackY = HEAD + BOARD_H
+  const rackY = HEAD + TOP_H
   /** what is under (x, y): a region id, or `rack:<key>` */
   function hit(x: number, y: number): { id: string; rack?: RackAction } | null {
     for (const r of regions()) if (inside(r, x, y)) return { id: r.id }
@@ -137,8 +145,8 @@ export function deckContent(s: Session, host: DeckHost): Deck {
   function drawPage(ctx: CanvasRenderingContext2D, i: number, now: number, glow: boolean) {
     const g = s.game
     if (i === 0) {
-      ctx.save(); ctx.translate(PX, 0); drawBoard(ctx, g, now, glow); ctx.restore()
-      ctx.save(); ctx.translate(PX, BOARD_H); drawRack(ctx, g, hover?.startsWith('rack:') ? hover.slice(5) : null); ctx.restore()
+      ctx.save(); ctx.translate(PX, 0); if (opts.play) opts.play.draw(ctx, now, glow); else drawBoard(ctx, g, now, glow); ctx.restore()
+      ctx.save(); ctx.translate(PX, TOP_H); drawRack(ctx, g, hover?.startsWith('rack:') ? hover.slice(5) : null); ctx.restore()
     } else if (i === 1) {
       const lvl = g.level, d = difficulty(lvl), n = difficulty(lvl + 1)
       ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left'
@@ -173,13 +181,13 @@ export function deckContent(s: Session, host: DeckHost): Deck {
       ctx.save(); ctx.translate(PX, 0)
       drawNews(ctx, { stories: [...s.stories], story: s.story, secret: g.secret, over: g.over, won: g.won, status: s.newsStatus }, PAGE_H); ctx.restore()
     } else {
-      ctx.save(); ctx.translate(PX, 0); drawHelp(ctx, false, { start: false }); ctx.restore()
+      ctx.save(); ctx.translate(PX, 0); if (opts.rules) opts.rules(ctx); else drawHelp(ctx, false, { start: false }); ctx.restore()
     }
   }
 
   function drawPopup(ctx: CanvasRenderingContext2D) {
     if (!popup) return
-    ctx.fillStyle = 'rgba(8,3,20,0.62)'; ctx.fillRect(0, 0, DECK_W, DECK_H)
+    ctx.fillStyle = 'rgba(8,3,20,0.62)'; ctx.fillRect(0, 0, DECK_W, DECK_HH)
     if (popup === 'menu') {
       const c = menuCard
       ctx.fillStyle = '#12062a'; rrect(ctx, c.x, c.y, c.w, c.h, 14); ctx.fill(); ctx.strokeStyle = '#7a3fd0'; ctx.lineWidth = 1.5; ctx.stroke()
@@ -228,11 +236,11 @@ export function deckContent(s: Session, host: DeckHost): Deck {
   })
 
   // ── motion loop: slides and the board's flips / shakes ──────────────────────────────────────────
-  const moving = () => !!anim || (page === 0 && boardAnimating(s.game, performance.now()))
+  const moving = () => !!anim || (page === 0 && (opts.play?.animating ? opts.play.animating() : boardAnimating(s.game, performance.now())))
   const loop = () => { invalidate(); raf = moving() ? requestAnimationFrame(loop) : 0 }
   const kick = () => { invalidate(); if (!raf && moving()) raf = requestAnimationFrame(loop) }
 
-  const content = surfaceContent(surface, DECK_W, DECK_H, {
+  const content = surfaceContent(surface, DECK_W, DECK_HH, {
     attach: (fn) => { invalidate = fn },
     dispose: () => { cancelAnimationFrame(raf); invalidate = () => {}; surface.dispose() },
   }) as Deck
