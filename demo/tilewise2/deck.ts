@@ -24,16 +24,18 @@ export const PAGES = [
 ] as const
 export type PageId = typeof PAGES[number]['id']
 export type Popup = 'menu' | 'result' | null
-export type MenuCommand = 'play' | 'score' | 'plays' | 'news' | 'rules' | 'new' | 'restart' | 'view'
+export type MenuCommand = 'play' | 'score' | 'plays' | 'news' | 'rules' | 'new' | 'restart' | 'view' | 'maximize'
 export interface DeckHost {
   onRack(a: RackAction): void
   onMenu(cmd: MenuCommand): void
   /** the result pop-up's PLAY AGAIN */
   onAgain(): void
+  /** the wheel over the panel: zoom the camera (the stage gives panel-hovered wheel events to the panel, not to the camera) */
+  onZoom(deltaY: number): void
 }
 export const MENU_ITEMS: { cmd: MenuCommand; label: string; gap?: boolean }[] = [
   { cmd: 'play', label: 'Play' }, { cmd: 'score', label: 'Score' }, { cmd: 'plays', label: 'Plays' }, { cmd: 'news', label: 'In the news' }, { cmd: 'rules', label: 'Rules' },
-  { cmd: 'view', label: 'Reset view', gap: true }, { cmd: 'new', label: 'New puzzle' }, { cmd: 'restart', label: 'Restart game' },
+  { cmd: 'maximize', label: 'Maximize', gap: true }, { cmd: 'view', label: 'Reset view' }, { cmd: 'new', label: 'New puzzle' }, { cmd: 'restart', label: 'Restart game' },
 ]
 
 interface Region { id: string; x: number; y: number; w: number; h: number }
@@ -250,6 +252,7 @@ export function deckContent(s: Session, host: DeckHost): Deck {
   Object.defineProperty(content, 'popup', { get: () => popup })
 
   content.pointer = (e) => {
+    if (e.kind === 'wheel') { host.onZoom(e.deltaY); return null }
     if (e.kind === 'leave') { if (hover) { hover = null; kick() } return null }
     if (e.x < 0) return null
     const h = hit(e.x, e.y), id = h?.id ?? null
