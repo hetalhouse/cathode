@@ -2,7 +2,7 @@
 import { CathodeSurface } from '../../src/CathodeSurface'
 import { surfaceContent } from '../../src/panelContent'
 import type { PanelContent } from '../../src/panelContent'
-import { MAX_HINTS, PTS, letterStatus } from './game'
+import { PTS, letterStatus } from './game'
 import type { Game } from './game'
 import { C, FONT, clearTo, drawTile, rrect } from './paint'
 import type { TileKind } from './paint'
@@ -46,9 +46,9 @@ export function rackContent(getGame: () => Game, onAction: (a: RackAction) => vo
         const used = g.cur.includes(r.id)
         drawTile(ctx, r.x, r.y - (hover === `t${r.id}` ? 3 : 0), r.w, r.h, ch, PTS[ch], kind, { alpha: used ? 0.22 : 1 })
       }
-      const label = { play: g.over ? 'NEW' : 'PLAY', undo: 'UNDO', clear: 'CLEAR', shuffle: 'SHUFFLE', hint: 'HINT' }
+      const label = { play: g.over ? 'NEW' : g.pending ? 'ANYWAY' : 'PLAY', undo: 'UNDO', clear: 'CLEAR', shuffle: 'SHUFFLE', hint: 'HINT' }
       for (const b of L.btns) {
-        const enabled = b.name === 'play' ? g.over || g.cur.length === 5 : b.name === 'shuffle' ? !g.over : b.name === 'hint' ? !g.over && g.hints < MAX_HINTS : !g.over && g.cur.length > 0
+        const enabled = b.name === 'play' ? g.over || g.cur.length === 5 : b.name === 'shuffle' ? !g.over : b.name === 'hint' ? !g.over && g.hints < g.maxHints : !g.over && g.cur.length > 0
         const primary = b.name === 'play'
         ctx.globalAlpha = enabled ? 1 : 0.35
         ctx.fillStyle = primary ? C.wood : hover === b.name && enabled ? '#4a2d8c' : '#2e1a63'

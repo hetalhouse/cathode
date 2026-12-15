@@ -152,6 +152,8 @@ export interface PanelOptions {
   minimized?: boolean
   /** the panel's edges and corners drag it to a new size, like a desktop window (needs `content.resize`); default false */
   resizable?: boolean
+  /** the title bar drags the panel to a new place (default true). `false` pins it: the bar still zooms, folds and reports clicks. Flip it any time with `panel.movable = …` (e.g. lock a phone layout). */
+  movable?: boolean
   /** resize limits in logical px (default 240x160 .. 4000x2600) */
   minSize?: { w: number; h: number }
   maxSize?: { w: number; h: number }
@@ -211,6 +213,8 @@ export class Panel3D {
   private _title: string
   readonly controls: PanelControl[]
   readonly resizable: boolean
+  /** whether the title bar can drag this panel (see PanelOptions.movable); the host may change it at any time */
+  movable: boolean
   readonly minSize: { w: number; h: number }
   readonly maxSize: { w: number; h: number }
   private _grip: THREE.Mesh | null = null
@@ -233,6 +237,7 @@ export class Panel3D {
     this._actions = (o.actions ?? []).map((a) => ({ ...a }))
     this.content = o.content
     this.resizable = !!o.resizable && typeof o.content.resize === 'function'
+    this.movable = o.movable !== false
     this.minSize = o.minSize ?? DEFAULT_MIN
     this.maxSize = o.maxSize ?? DEFAULT_MAX
     this.glow    = o.glow ?? true
@@ -1233,8 +1238,7 @@ export class CathodeStage3D {
       this.pressedControl = { panel: hit.panel, control: hit.control, action: hit.action }   // a press on a control is a button, never a drag
       this.setCursor('pointer')
     } else if (hit.part === 'bar') {
-      this.startDrag(hit.panel)
-      this.setCursor('grabbing')
+      if (hit.panel.movable) { this.startDrag(hit.panel); this.setCursor('grabbing') }      // a pinned panel's bar is only a bar: clicks still reach onClick
     } else {
       this.pressed = hit.panel
       this.send(hit.panel, 'down', e)

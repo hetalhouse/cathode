@@ -4,7 +4,7 @@ import { surfaceContent } from '../../src/panelContent'
 import type { PanelContent } from '../../src/panelContent'
 import { C, FONT, clearTo, drawTile, rrect } from './paint'
 
-export const HELP_W = 344, HELP_H = 740
+export const HELP_W = 344, HELP_H = 800
 const P = 18
 const START = { x: P, y: HELP_H - P - 40, w: HELP_W - 2 * P, h: 40 }
 
@@ -26,20 +26,22 @@ export function helpContent(onStart: () => void): PanelContent {
 
       ctx.fillStyle = C.text; ctx.font = `800 24px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.fillText('How to win', P, y + 22); y += 38
       heading('THE GOAL')
-      para('A secret 5-letter word is hiding in your rack, and in today’s news: it is the blank in one of the headlines under IN THE NEWS. The rack holds its five letters plus a few extras that are NOT in it. Find the word in 6 plays.')
+      para('A secret 5-letter word is hiding in your rack, and in today’s news: it is the blank in one of the headlines under IN THE NEWS. The rack holds its five letters plus extras that are NOT in it. Find it before you run out of plays.')
       heading('EACH PLAY')
-      para('Tap tiles (or type) to spell any real 5-letter word from the rack, then press PLAY. Every tile of your word comes back coloured:')
+      para('Tap tiles (or type) to spell a 5-letter word from the rack, then press PLAY. Every tile comes back coloured:')
       const row: [string, 'hit' | 'near' | 'miss', string][] = [['S', 'hit', 'right letter, right spot'], ['T', 'near', 'in the word, wrong spot'], ['Z', 'miss', 'not in the word']]
       for (const [ch, kind, text] of row) {
         drawTile(ctx, P, y, 30, 30, ch, 1, kind)
         ctx.fillStyle = C.text; ctx.font = `500 13px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(text, P + 42, y + 14); y += 36
       }
       y += 4
-      para('Use the colours to work out the secret word, then play it. You win when all five tiles are green.')
+      para('Use the colours to narrow it down. All five green wins. Not a word? PLAY again to try it anyway: it scores 0, but you still see the colours.')
       heading('POINTS')
       para('Every play scores its tile values, like Scrabble. Premium squares are scattered at random across the board, and your word scores on the row you play it: DL doubles a letter, TL triples it, DW doubles the word. Win early for +30 per unused play.')
       heading('STUCK?')
-      para('You start with a free hint: the clue under the board. Still stuck? Press HINT to reveal a letter in its spot (-20 points each, up to two).', C.good)
+      para('You start with a free hint under the board. HINT reveals a letter in its spot and costs points, which come off your score.', C.good)
+      heading('EVERY ROUND IS HARDER')
+      para('A bigger rack, fewer plays, a weaker free hint, and hints that cost more and run out.', C.near)
 
       const b = START
       ctx.fillStyle = hover ? '#f2dfb4' : C.wood; rrect(ctx, b.x, b.y, b.w, b.h, 8); ctx.fill()
