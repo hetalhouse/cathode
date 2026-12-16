@@ -37,8 +37,22 @@ async function getJson(ctx: StoryContext, url: string): Promise<unknown> {
   } finally { clearTimeout(t) }
 }
 
+/**
+ * Split text into sentences WITHOUT losing any of it: break after . ! ? plus whitespace when a capital letter, digit or opening quote follows, but not after an
+ * initial or an abbreviation ("U.S.", "D.C.", "Mr.", "St."), and never inside a number ("223.42": no whitespace follows the dot).
+ */
+export function splitSentences(text: string): string[] {
+  const ABBR = /(?:\b[A-Z]|\b(?:Mr|Mrs|Ms|Dr|St|Sen|Rep|Gov|Gen|Col|Lt|Sgt|Prof|Jr|Sr|vs|No|Inc|Ltd|Co|Corp|Mt|Ft))\.$/
+  const out: string[] = []
+  for (const part of text.split(/(?<=[.!?])\s+(?=["“‘(\[]?[A-Z0-9])/)) {
+    const prev = out[out.length - 1]
+    if (prev !== undefined && ABBR.test(prev)) out[out.length - 1] = `${prev} ${part}`
+    else out.push(part)
+  }
+  return out.map(squash).filter(Boolean)
+}
 /** the first `n` sentences of a paragraph */
-const firstSentences = (s: string, n: number) => (s.match(/[^.!?]+[.!?]+(\s|$)/g) ?? [s]).slice(0, n).join('').trim()
+const firstSentences = (s: string, n: number) => splitSentences(s).slice(0, n).join(' ').trim() || s.trim()
 
 // ── Wikipedia: In the news ──────────────────────────────────────────────────────────────────────
 export function parseItn(feed: unknown, date: string): Story[] {
@@ -145,7 +159,7 @@ export function wordsIn(story: Story, valid: Set<string>): string[] {
 /** the sentence of the story's text that contains `word` (the line shown with the word blanked) */
 export function sentenceWith(story: Story, word: string): string {
   const re = new RegExp(`\\b${word}\\b`, 'i')
-  return (story.text.match(/[^.!?]+[.!?]+(\s|$)|[^.!?]+$/g) ?? [story.text]).map(squash).find((s) => re.test(s)) ?? story.headline
+  return splitSentences(story.text).find((x) => re.test(x)) ?? story.headline
 }
 
 export interface Pick { story: Story; word: string; sentence: string }

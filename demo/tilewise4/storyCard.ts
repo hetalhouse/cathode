@@ -1,5 +1,6 @@
 /** The News page of tilewise4: ONE story card — where the secret word was drawn from — instead of a list of headlines. The word is blanked until the round is over. */
 import { maskHeadline } from '../tilewise/news'
+import { splitSentences } from '../tilewise/stories'
 import { C, FONT } from '../tilewise/paint'
 import type { Session } from '../tilewise2/session'
 
@@ -32,7 +33,7 @@ export function drawStoryCard(ctx: CanvasRenderingContext2D, s: Session, H: numb
   y += 8
   // the rest of the story's text, sentence by sentence; the one holding the word is picked out with a bar
   const body = story.text.startsWith(story.headline) ? story.text.slice(story.headline.length).trim() : story.text
-  const sentences = (body.match(/[^.!?]+[.!?]+(\s|$)|[^.!?]+$/g) ?? []).map((t) => t.replace(/\s+/g, ' ').trim()).filter(Boolean)
+  const sentences = splitSentences(body)
   const hasWord = (t: string) => new RegExp(`\\b${g.secret}\\b`, 'i').test(t)
   if (!hasWord(story.headline) && !sentences.some(hasWord)) sentences.unshift(sentence)               // the word's own sentence is always shown
   ctx.font = `500 13px ${FONT}`
