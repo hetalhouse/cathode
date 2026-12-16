@@ -203,7 +203,11 @@ test.describe('tilewise4: the Drop mode', () => {
       { story: '<a href="/wiki/Chess">Chess</a> player Javokhir Sindarov defeats Gukesh to win the World Chess Championship.' },
       { story: 'Gadi Eisenkot becomes the prime minister of Israel after a general election.' },
     ] };
-    const mock = (page: Page) => page.route('https://en.wikipedia.org/api/rest_v1/feed/featured/**', (r) => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(FEED) }));
+    const CE_HTML = '<ul><li>Europe<ul><li>Heavy storm hits the coast, leaving thousands without power across three regions. (Reuters)</li></ul></li></ul>';
+    const mock = async (page: Page) => {
+      await page.route('https://en.wikipedia.org/api/rest_v1/feed/featured/**', (r) => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(FEED) }));
+      await page.route('https://en.wikipedia.org/w/api.php**', (r) => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ parse: { text: CE_HTML } }) }));
+    };
     const ui = (page: Page) => page.evaluate(() => { const t = (window as any).__tilewise4; return { page: t.deck.page, cta: t.deck.cta, popup: t.deck.popup, row: t.drop.row, progress: +t.drop.progress.toFixed(3), serial: t.serial, round: t.session.round, story: t.session.story, cur: t.session.game.cur.length }; });
     const clickCta = async (page: Page) => {
       const p = await page.evaluate(() => (window as any).__tilewise4.stage.clientPointForContent('deck', 180, 56 + (840 - 108) - 68 + 26));

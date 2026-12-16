@@ -67,6 +67,8 @@ export interface DeckOptions {
   height?: number
   play?: { height: number; draw(ctx: CanvasRenderingContext2D, now: number, glow: boolean): void; animating?(): boolean }
   rules?: (ctx: CanvasRenderingContext2D) => void
+  /** the News page (default: the list of headlines); `H` is the height available */
+  news?: (ctx: CanvasRenderingContext2D, s: Session, H: number) => void
 }
 
 export function deckContent(s: Session, host: DeckHost, opts: DeckOptions = {}): Deck {
@@ -196,7 +198,9 @@ export function deckContent(s: Session, host: DeckHost, opts: DeckOptions = {}):
       })
     } else if (i === 3) {
       ctx.save(); ctx.translate(PX, 0)
-      drawNews(ctx, { stories: [...s.stories], story: s.story, secret: g.secret, over: g.over, won: g.won, status: s.newsStatus }, cta === 'play' ? PAGE_H - 70 : PAGE_H)   // (with the PLAY button showing, the credit line sits above it); ctx.restore()
+      const newsH = cta === 'play' ? PAGE_H - 70 : PAGE_H
+      if (opts.news) opts.news(ctx, s, newsH)
+      else drawNews(ctx, { stories: [...s.stories], story: s.story, secret: g.secret, over: g.over, won: g.won, status: s.newsStatus }, newsH)   // (with the PLAY button showing, the credit line sits above it); ctx.restore()
     } else {
       ctx.save(); ctx.translate(PX, 0); if (opts.rules) opts.rules(ctx); else drawHelp(ctx, false, { start: false }); ctx.restore()
     }

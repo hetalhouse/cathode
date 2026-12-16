@@ -15,7 +15,9 @@ import { BG, FLOOR_Y, createBackdrop } from './tilewise/backdrop'
 import { DECK_W, PAGES, deckContent } from './tilewise2/deck'
 import type { MenuCommand } from './tilewise2/deck'
 import { createSession } from './tilewise2/session'
-import { ANSWERS, VALID, difficulty, scoreWord } from './tilewise/game'
+import { fetchStories, jsonProvider, parseCurrentEvents, parseItn, createPicker, wordsIn, sentenceWith } from './tilewise/stories'
+import { drawStoryCard } from './tilewise4/storyCard'
+import { ANSWERS, VALID, difficulty, rngFrom, scoreWord } from './tilewise/game'
 import { DROP_PER_ROW, WELL_ROWS, createDrop, tickFor } from './tilewise3/drop'
 import { WELL_H, drawWell, wellAnimating } from './tilewise3/well'
 import { drawDropRules } from './tilewise3/rules'
@@ -53,6 +55,7 @@ const TICK = Number(q.get('tick') ?? 3000)
 const DECK_HEIGHT = 840
 const session = createSession(q, onChange, onEnd, () => backdrop.pulse(), {
   rows: WELL_ROWS,
+  stories: { load: (f) => fetchStories({ doFetch: f }), rng: q.has('seed') ? rngFrom('stories|' + q.get('seed')) : Math.random },       // latest news stories; a random word from a random story, none used twice
   playRow: () => drop.row,                                                       // a word scores on the row it is in
   afterPlay: (gu, row) => {
     if (gu.pts === 0 || !(TICK > 0)) return null                                   // probes earn no bonus, and neither does practice mode (nothing falls)
@@ -70,6 +73,7 @@ const deck = deckContent(session, {
 }, {
   height: DECK_HEIGHT,
   play: { height: WELL_H, draw: (ctx, now, glow) => drawWell(ctx, session.game, drop, now, glow), animating: () => wellAnimating(session.game, drop, performance.now()) },
+  news: (ctx, sess, h) => drawStoryCard(ctx, sess, h),                           // the News page is ONE story card, not a list
   rules: (ctx) => { drawDropRules(ctx, true) },                              // the compact text: the START button sits at the foot of this page
 })
 let lastSerial = 0
@@ -164,5 +168,5 @@ window.addEventListener('keydown', (e) => {
 })
 
 ;(window as unknown as Record<string, unknown>).__tilewise4 = {
-  stage, deck, session, drop, get serial() { return session.serial }, backdrop, appMode, frame, command, panel, toggleMax, zoomBy, get maxed() { return !!maxed }, get warping() { return backdrop.warping }, rules: { VALID, answers: ANSWERS, difficulty, tickFor, WELL_ROWS, DROP_PER_ROW, scoreWord },
+  stage, deck, session, drop, stories: { fetchStories, parseCurrentEvents, parseItn, createPicker, wordsIn, sentenceWith, jsonProviderForTest: jsonProvider }, get serial() { return session.serial }, backdrop, appMode, frame, command, panel, toggleMax, zoomBy, get maxed() { return !!maxed }, get warping() { return backdrop.warping }, rules: { VALID, answers: ANSWERS, difficulty, tickFor, WELL_ROWS, DROP_PER_ROW, scoreWord },
 }

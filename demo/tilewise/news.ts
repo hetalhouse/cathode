@@ -38,7 +38,7 @@ export function cleanHeadline(html: string): string {
 }
 
 // words that are 5 letters long and valid but say nothing about the news
-const STOP = new Set(('about above after again their there these those where which while would could other under until since still might shall every being '
+export const STOP = new Set(('about above after again their there these those where which while would could other under until since still might shall every being '
   + 'among along often first third whose whom whole today three seven eight its than then them they were what when will with have from into over also each both such very '
   + 'least large small early later newly other others times years month weeks right going taken makes made').split(' '))
 

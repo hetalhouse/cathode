@@ -7,6 +7,8 @@ import type { Game, Guess } from '../tilewise/game'
 import { candidates, fetchHeadlines, headlineHint } from '../tilewise/news'
 import type { Candidate } from '../tilewise/news'
 import type { RackAction } from '../tilewise/rack'
+import { createPicker } from '../tilewise/stories'
+import type { Pick, Picker, Story } from '../tilewise/stories'
 
 export interface LogLine { ts: number | string; level: 'info' | 'warn' | 'error' | 'success' | 'debug'; text: string }
 export type RoundEnd = 'won' | 'lost'
@@ -20,6 +22,8 @@ export interface Session {
   /** points from finished rounds; the running total is banked + game.score */
   readonly banked: number
   readonly stories: readonly string[]
+  /** story mode: the story this puzzle's word was drawn from, the sentence it is in, and the word (null: a word-list puzzle) */
+  readonly storyInfo: { story: Story; sentence: string; word: string } | null
   readonly story: number
   readonly newsStatus: string
   /** a rack tile, or a rack button (PLAY / UNDO / CLEAR / SHUFFLE / HINT) */
@@ -41,6 +45,11 @@ export interface SessionOptions {
   rows?: number
   playRow?: () => number
   afterPlay?: (gu: Guess, row: number) => { bonus: number; text: string } | null
+  /**
+   * STORY MODE: puzzles come from recent news stories: a random word from a random story, a story and a word never used twice until all have been (see
+   * stories.ts). `load` fetches the stories; `rng` picks (seed it for tests). Without this the session uses the plain headline list.
+   */
+  stories?: { load(doFetch?: typeof fetch): Promise<Story[]>; rng?: () => number }
 }
 
 export function createSession(q: URLSearchParams, onChange: () => void, onEnd: (e: RoundEnd) => void, onPlay: () => void = () => {}, opts: SessionOptions = {}): Session {
@@ -52,6 +61,17 @@ export function createSession(q: URLSearchParams, onChange: () => void, onEnd: (
   let newsStatus = useNews ? 'Loading today’s headlines…' : 'Headlines are off for this fixed puzzle (?seed= / ?news=0).'
   let round = 1, banked = 0, plays = 0, serial = 0
   let entries: LogLine[] = []
+  let picker: Picker | null = null, pick: Pick | null = null
+  const storyMode = !!opts.stories
+
+  /** story mode: the puzzle for a picked word; its free hint is the story's own sentence with the word blanked */
+  function puzzleFromPick(p: Pick | null): Game {
+    pick = p
+    if (p) { stories = [p.sentence]; story = 0 } else { stories = []; story = -1 }
+    const g = newGame(seedSource, decoys, p?.word, Math.max(0, round - 1), { rows: opts.rows })
+    if (p && g.level < 3) g.clue = headlineHint(p.sentence, p.word) || g.clue
+    return g
+  }
 
   function puzzleFrom(c: Candidate | undefined): Game {
     story = c ? c.story : -1
@@ -66,7 +86,7 @@ export function createSession(q: URLSearchParams, onChange: () => void, onEnd: (
     seedSource = `${Date.now()}-${Math.random()}`
     if (bank) banked += game.score
     round++; plays = 0; serial++
-    game = puzzleFrom(pool.length ? pool[poolAt++ % pool.length] : undefined)
+    game = storyMode ? puzzleFromPick(picker?.next() ?? null) : puzzleFrom(pool.length ? pool[poolAt++ % pool.length] : undefined)
     log({ ts: '··', level: 'debug', text: `—— round ${round} ——` })
     onChange()
   }
@@ -90,7 +110,7 @@ export function createSession(q: URLSearchParams, onChange: () => void, onEnd: (
 
   const self: Session = {
     get game() { return game }, get entries() { return entries }, get round() { return round }, get serial() { return serial }, get banked() { return banked },
-    get stories() { return stories }, get story() { return story }, get newsStatus() { return newsStatus },
+    get stories() { return stories }, get story() { return story }, get storyInfo() { return pick ? { story: pick.story, sentence: pick.sentence, word: pick.word } : null }, get newsStatus() { return newsStatus },
     act(a) {
       if (a.type === 'tile') addTile(game, a.id)
       else if (a.name === 'play') return submit()
@@ -125,6 +145,18 @@ export function createSession(q: URLSearchParams, onChange: () => void, onEnd: (
     newPuzzle,
     restart() { entries = []; round = 0; poolAt = 0; banked = 0; newPuzzle(false) },
     async loadNews(doFetch?: typeof fetch) {
+      if (storyMode) {
+        try {
+          const all = await opts.stories!.load(doFetch)
+          picker = createPicker(all, VALID, opts.stories!.rng ?? Math.random)
+          newsStatus = ''
+          if (!game.guesses.length && !game.cur.length && !game.hints) game = puzzleFromPick(picker.next())     // the first puzzle, if play has not begun
+        } catch (e) {
+          newsStatus = 'Couldn’t reach the news — playing with the built-in word list.'; picker = null
+          console.info('tilewise: stories unavailable', e)
+        }
+        onChange(); return
+      }
       try {
         stories = await fetchHeadlines(new Date(), 4500, doFetch)
         pool = shuffled(candidates(stories, VALID), rngFrom(`news|${dateKey}`))
