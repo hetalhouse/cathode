@@ -47,6 +47,26 @@ test.describe('stories: parsing', () => {
     expect(r.every((s: any) => !/\[\d+\]|\(Reuters\)|\(AP\)/.test(s.text))).toBe(true);
   });
 
+  test('source credits are not story text: several links, plain-text ones, and a lone credit are all removed (real events had "(AFP via Hong Kong Free Press) (Reuters)")', async ({ page }) => {
+    await open(page);
+    const r = await lib(page, (S) => S.parseCurrentEvents(`
+      <ul><li>World<ul>
+        <li>The toll from the earthquake in Ningxia and Gansu, China, increases to 62 people killed. <a class="external text" href="https://x/1">(AFP via Hong Kong Free Press)</a> <a class="external text" href="https://x/2">(Reuters)</a></li>
+        <li>Officials report heavy flooding that has forced hundreds of families from their homes. (AP) (Dawn)</li>
+        <li>Rescuers recover seven bodies from a coal mine in West Bengal, India, after the collapse. <a class="external text" href="https://x/3">(The Daily Star)</a></li>
+        <li><a class="external text" href="https://x/4">(AP)</a></li>
+      </ul></li></ul>`, '2026-12-15'));
+    expect(r.map((s: any) => s.headline)).toEqual([
+      'The toll from the earthquake in Ningxia and Gansu, China, increases to 62 people killed.',
+      'Officials report heavy flooding that has forced hundreds of families from their homes.',
+      'Rescuers recover seven bodies from a coal mine in West Bengal, India, after the collapse.',
+    ]);
+    expect(r.every((s: any) => !/\(|\)|Reuters|Dawn|Daily Star|Free Press|\bAP\b/.test(s.text)), JSON.stringify(r.map((s: any) => s.text))).toBe(true);
+    // ...so a credit can never be drawn as the word: run the PARSED story through wordsIn
+    const w = await lib(page, (S, V) => S.parseCurrentEvents('<ul><li>Floods close the main road after the storm and leave hundreds of families stranded. <a class="external text" href="https://x">(AFP via Hong Kong Free Press)</a></li></ul>', '2026-12-15').flatMap((s: any) => S.wordsIn(s, V)));
+    expect(w).not.toContain('press'); expect(w).toContain('close'); expect(w).toContain('storm');
+  });
+
   test('wordsIn: real 5-letter words only, not function words, each once; sentenceWith finds the sentence', async ({ page }) => {
     await open(page);
     const r = await lib(page, (S, V) => {
@@ -117,6 +137,20 @@ test.describe('stories: the picker', () => {
     });
     expect(out.rich, 'never "found" or "young" when "river" and "storm" are there').not.toContain('found'); expect(out.rich.length).toBeGreaterThan(1);
     expect(out.poor, 'but a story with only a bland word still gives it').toBe('found');
+  });
+
+  test('a bland word is used only when no story anywhere has a distinctive word left', async ({ page }) => {
+    await open(page);
+    const out = await lib(page, (S, V) => {
+      const a = { id: 'a', source: 'Current events', date: '2026-12-15', headline: 'h', text: 'The group found it.' };               // only a bland word
+      const b = { id: 'b', source: 'Current events', date: '2026-12-15', headline: 'h', text: 'A storm hits the river.' };            // storm, river
+      let seed = 11; const rng = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
+      const p = S.createPicker([a, b], V, rng, new Date('2026-12-15T12:00:00Z')); const picks: string[] = [];
+      for (let i = 0; i < 4; i++) { const x = p.next(); if (!x) break; picks.push(x.word); }
+      return picks;
+    });
+    expect(out.slice(0, 2).sort(), 'the two distinctive words come first, from the one story that has them').toEqual(['river', 'storm']);
+    expect(out.slice(2).sort(), 'then, with none left, the bland ones (found, group)').toEqual(['found', 'group']); expect(out).toHaveLength(4);
   });
 
   test("today's stories are likelier than older ones (3 : 2 : 1)", async ({ page }) => {
