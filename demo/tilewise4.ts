@@ -15,7 +15,7 @@ import { BG, FLOOR_Y, createBackdrop } from './tilewise/backdrop'
 import { DECK_W, PAGES, deckContent } from './tilewise2/deck'
 import type { MenuCommand } from './tilewise2/deck'
 import { createSession } from './tilewise2/session'
-import { fetchStories, jsonProvider, parseCurrentEvents, parseItn, createPicker, wordsIn, sentenceWith } from './tilewise/stories'
+import { BLAND, splitSentences, fetchStories, jsonProvider, parseCurrentEvents, parseItn, createPicker, wordsIn, sentenceWith } from './tilewise/stories'
 import { drawStoryCard } from './tilewise4/storyCard'
 import { ANSWERS, VALID, difficulty, rngFrom, scoreWord } from './tilewise/game'
 import { DROP_PER_ROW, WELL_ROWS, createDrop, tickFor } from './tilewise3/drop'
@@ -168,5 +168,5 @@ window.addEventListener('keydown', (e) => {
 })
 
 ;(window as unknown as Record<string, unknown>).__tilewise4 = {
-  stage, deck, session, drop, stories: { fetchStories, parseCurrentEvents, parseItn, createPicker, wordsIn, sentenceWith, jsonProviderForTest: jsonProvider }, get serial() { return session.serial }, backdrop, appMode, frame, command, panel, toggleMax, zoomBy, get maxed() { return !!maxed }, get warping() { return backdrop.warping }, rules: { VALID, answers: ANSWERS, difficulty, tickFor, WELL_ROWS, DROP_PER_ROW, scoreWord },
+  stage, deck, session, drop, stories: { BLAND, splitSentences, fetchStories, parseCurrentEvents, parseItn, createPicker, wordsIn, sentenceWith, jsonProviderForTest: jsonProvider }, get serial() { return session.serial }, backdrop, appMode, frame, command, panel, toggleMax, zoomBy, get maxed() { return !!maxed }, get warping() { return backdrop.warping }, rules: { VALID, answers: ANSWERS, difficulty, tickFor, WELL_ROWS, DROP_PER_ROW, scoreWord },
 }

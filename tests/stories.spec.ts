@@ -67,6 +67,38 @@ test.describe('stories: parsing', () => {
     expect(w).not.toContain('press'); expect(w).toContain('close'); expect(w).toContain('storm');
   });
 
+  test('splitSentences: never cuts at "U.S." or an initial or inside a number, and never loses text (real events broke on all three)', async ({ page }) => {
+    await open(page);
+    const r = await lib(page, (S) => {
+      const cases = [
+        'Indian prime minister Narendra Modi and United States president Donald Trump announce the signing of a US$500 billion trade deal between India and the U.S. Treasury during a visit. Talks continue.',
+        'Mao Shimada wins her first senior ISU Grand Prix Final women\'s singles title in Chongqing, China, with a score of 223.42 points, ahead of compatriots. A rematch follows.',
+        'Dr. Jane Roe of St. Louis and Mr. Smith met at 5 p.m. in Washington D.C. on Monday. They left late.',
+        'What happened? Nobody knows! The investigation continues.',
+      ];
+      return cases.map((c) => ({ parts: S.splitSentences(c), rejoined: S.splitSentences(c).join(' '), original: c.replace(/\s+/g, ' ') }));
+    });
+    expect(r[0].parts).toHaveLength(2); expect(r[0].parts[0]).toContain('the U.S. Treasury during a visit.'); expect(r[0].parts[1]).toBe('Talks continue.');
+    expect(r[1].parts).toHaveLength(2); expect(r[1].parts[0]).toContain('223.42 points'); expect(r[1].parts[0], 'the start of the sentence is not lost').toMatch(/^Mao Shimada/);
+    expect(r[2].parts, 'Dr. / St. / Mr. / D.C. are not sentence ends').toHaveLength(2); expect(r[2].parts[0]).toMatch(/^Dr\. Jane Roe of St\. Louis and Mr\. Smith/);
+    expect(r[3].parts).toEqual(['What happened?', 'Nobody knows!', 'The investigation continues.']);
+    for (const c of r) expect(c.rejoined, 'nothing is lost').toBe(c.original);
+  });
+
+  test('for EVERY word a story offers, the sentence shown contains that word (and a Current-events headline is its whole first sentence, never "S.")', async ({ page }) => {
+    await open(page);
+    const r = await lib(page, (S, V) => {
+      const html = '<ul><li>Asia<ul><li>Indian prime minister Narendra Modi and United States president Donald Trump announce a US$500 billion trade deal between India and the U.S. Treasury during a visit. (Reuters)</li><li>Mao Shimada wins her first senior ISU Grand Prix Final women\'s singles title in Chongqing, China, with a score of 223.42 points, ahead of Ami Nakai. (AFP)</li></ul></li></ul>';
+      const stories = S.parseCurrentEvents(html, '2026-12-14');
+      const bad: string[] = [];
+      for (const st of stories) for (const w of S.wordsIn(st, V)) if (!new RegExp('\\b' + w + '\\b', 'i').test(S.sentenceWith(st, w))) bad.push(`${w}: ${S.sentenceWith(st, w)}`);
+      return { headlines: stories.map((s: any) => s.headline), bad, words: stories.map((s: any) => S.wordsIn(s, V)) };
+    });
+    expect(r.bad, JSON.stringify(r.bad)).toEqual([]);
+    expect(r.headlines[0], 'the whole first sentence, not cut at "U.S."').toMatch(/^Indian prime minister.*the U\.S\. Treasury during a visit\.$/); expect(r.headlines[1]).toMatch(/^Mao Shimada.*223\.42 points, ahead of Ami Nakai\.$/);
+    expect(r.words[0]).toEqual(expect.arrayContaining(['prime', 'trump', 'trade'])); expect(r.words[1]).toEqual(expect.arrayContaining(['grand', 'final', 'women']));
+  });
+
   test('wordsIn: real 5-letter words only, not function words, each once; sentenceWith finds the sentence', async ({ page }) => {
     await open(page);
     const r = await lib(page, (S, V) => {
@@ -80,6 +112,11 @@ test.describe('stories: parsing', () => {
 });
 
 test.describe('stories: the picker', () => {
+  test('the test hook really exposes the bland-word list (a check that counts bland picks must be able to see it)', async ({ page }) => {
+    await open(page);
+    expect(await lib(page, (S) => ({ size: S.BLAND.size, found: S.BLAND.has('found'), storm: S.BLAND.has('storm') }))).toEqual({ size: expect.any(Number), found: true, storm: false });
+  });
+
   const mk = (id: string, date: string, text: string) => ({ id, source: 'Current events', date, headline: text.split('.')[0] + '.', text });
   const SIX = [
     mk('a', '2026-12-15', 'A storm hits the coast. Heavy rain follows.'), mk('b', '2026-12-15', 'Voters reach the polls in a tense election.'),
