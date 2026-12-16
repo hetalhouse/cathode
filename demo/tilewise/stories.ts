@@ -69,7 +69,10 @@ export function parseCurrentEvents(html: string, date: string): Story[] {
   const out: Story[] = []
   doc.querySelectorAll('li').forEach((li) => {
     if (li.querySelector('ul, ol, li')) return
-    const text = squash((li.textContent ?? '').replace(/\[\d+\]/g, '')).replace(/\s*\((?:[^()]*)\)\s*$/, '').trim()
+    // an event ends with one or MORE source credits, usually links: "(AFP via Hong Kong Free Press) (Reuters)". They are not story text: take them out
+    li.querySelectorAll('a').forEach((a) => { if (/^\s*\(.*\)\s*$/.test(a.textContent ?? '')) a.remove() })
+    let text = squash((li.textContent ?? '').replace(/\[\d+\]/g, ''))
+    for (let prev = ''; prev !== text;) { prev = text; text = text.replace(/\s*\((?:[^()]*)\)\s*$/, '').trim() }      // and any credit that was plain text
     if (text.length < 40) return
     const headline = firstSentences(text, 1) || text
     out.push({ id: `ce:${date}:${out.length}`, source: 'Current events', date, headline, text })
@@ -162,14 +165,16 @@ export function createPicker(stories: Story[], valid: Set<string>, rng: () => nu
   return {
     get usedStories() { return usedStories.size }, get total() { return stories.length },
     next() {
-      const live = stories.map((s) => ({ s, words: wordsIn(s, valid).filter((w) => !usedWords.has(w)) })).filter((x) => x.words.length)
+      const all = stories.map((s) => ({ s, words: wordsIn(s, valid).filter((w) => !usedWords.has(w)) })).filter((x) => x.words.length)
+      // bland words (found, holds, state ...) only when no story anywhere has a distinctive word left
+      const sharp = all.map((x) => ({ s: x.s, words: x.words.filter((w) => !BLAND.has(w)) })).filter((x) => x.words.length)
+      const live = sharp.length ? sharp : all
       if (!live.length) return null
       let pool = live.filter((x) => !usedStories.has(x.s.id))
       if (!pool.length) { usedStories.clear(); pool = live.filter((x) => x.s.id !== last); if (!pool.length) pool = live }
       const total = pool.reduce((n, x) => n + weight(x.s), 0); let r = rng() * total, chosen = pool[pool.length - 1]
       for (const x of pool) { r -= weight(x.s); if (r < 0) { chosen = x; break } }
-      const sharp = chosen.words.filter((w) => !BLAND.has(w)), from = sharp.length ? sharp : chosen.words      // distinctive words first
-      const word = from[Math.floor(rng() * from.length)]
+      const word = chosen.words[Math.floor(rng() * chosen.words.length)]
       usedStories.add(chosen.s.id); usedWords.add(word); last = chosen.s.id
       return { story: chosen.s, word, sentence: sentenceWith(chosen.s, word) }
     },
