@@ -71,15 +71,7 @@ export interface PanelContent {
   dispose?(): void
 }
 
-/** A painter-only widget (e.g. a gauge): a surface, a size, and no input. */
-export function surfaceContent(
-  surface: CathodeSurface,
-  width: number,
-  height: number,
-  extra: Partial<Pick<PanelContent, 'attach' | 'pointer' | 'key' | 'resize' | 'dispose'>> = {},
-): PanelContent {
-  return { surface, width, height, ...extra }
-}
+export { surfaceContent } from './surfaceContent'
 
 export interface GridContentOptions {
   columnDefs:           ColDef[]
