@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.27.0 — 2026-12-19
+
+**Additive — a Vue-free `./stage` entry, plus stage window controls.**
+
+- **`@hetalhouse/cathode/stage`** (ESM, `three` only, no Vue): `CathodeStage3D`, `Panel3D`, `DEFAULT_BAR_COLORS`, `CathodeSurface`, `barrelUV`, `lensUV`, `surfaceContent` and their types
+  (`PanelContent`, `PanelPointerEvent`, `PanelPointerKind`, `SurfaceLook`, …). React / Next / Angular hosts can drive the 3D stage and surface painters without installing Vue.
+- **`surfaceContent`** now lives in `src/surfaceContent.ts` (still exported from the main entry, unchanged).
+- **Stage changes (from the Tilewise spike):** `PanelOptions.border` (a hairline frame around the whole panel, `true` or a CSS colour), `PanelOptions.movable` / `panel.movable` (pin a panel so its title bar
+  no longer drags it, while it still zooms, folds and reports clicks), and the frame follows minimize / resize.
+
 ## 0.26.0 — 2026-12-05
 
 **Additive — a framework-free entry point.**

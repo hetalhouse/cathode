@@ -1,6 +1,6 @@
 {
   "name": "@hetalhouse/cathode",
-  "version": "0.26.0",
+  "version": "0.27.0",
   "description": "A retro CRT curved-screen datagrid for the web",
   "license": "MIT",
   "author": "Brady House <bradyhouse@gmail.com>",
@@ -37,6 +37,10 @@
       "types": "./dist/core.d.ts",
       "import": "./dist/core.js"
     },
+    "./stage": {
+      "types": "./dist/stage.d.ts",
+      "import": "./dist/stage.js"
+    },
     "./style": "./dist/cathode.css"
   },
   "files": [
@@ -44,7 +48,7 @@
   ],
   "scripts": {
     "dev": "vite",
-    "build": "vite build --config vite.lib.config.ts && vite build --config vite.core.config.ts && vue-tsc -p tsconfig.lib.json",
+    "build": "vite build --config vite.lib.config.ts && vite build --config vite.core.config.ts && vite build --config vite.stage.config.ts && vue-tsc -p tsconfig.lib.json",
     "build:demo": "vite build",
     "preview": "vite preview",
     "typecheck": "vue-tsc --noEmit",
